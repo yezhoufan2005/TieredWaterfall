@@ -1,6 +1,6 @@
 import { Button, Tooltip } from 'antd'
 import { ArrowLeft, CheckCheck, ChevronDown, ChevronUp, FileText, History, PencilLine, ScanText, ShieldCheck } from 'lucide-react'
-import type { RecordRow } from './api'
+import type { RecordRow, Task } from './api'
 
 export function Status({ row }: { row: RecordRow }) {
   const { status } = row
@@ -9,6 +9,7 @@ export function Status({ row }: { row: RecordRow }) {
 
 type Props = {
   row: RecordRow
+  standard?: NonNullable<Task['catalog']['fields']>[string]
   position: number
   total: number
   move: (offset: number) => void
@@ -16,7 +17,7 @@ type Props = {
   review: (edit: boolean) => void
 }
 
-export function Details({ row, position, total, move, back, review }: Props) {
+export function Details({ row, standard, position, total, move, back, review }: Props) {
   const { term, candidates, status, result, original, termSource: source } = row
   return <aside aria-label="字段详情" className="details">
     <div className="detail-bar">
@@ -35,6 +36,12 @@ export function Details({ row, position, total, move, back, review }: Props) {
         <h4><ScanText size={17}/>业务术语<Button type="link" size="small" onClick={() => review(true)} icon={<PencilLine size={14}/>}>{term ? '修正' : '补充'}</Button></h4>
         <strong>{term || '未能确认业务术语'}</strong>
         <p className="source"><FileText size={14}/>{source}</p>
+        {standard && <details className="evidence">
+          <summary>标准原表 · {standard.dataType}{standard.unit && ` · ${standard.unit}`}</summary>
+          <p>{standard.purpose}</p><p>{standard.name}：{standard.description || '未定位到同名定义'}</p>
+          {!source.includes(standard.source) && <p className="muted">{standard.source}</p>}
+          {standard.caution && !source.includes(standard.caution) && <p className="notice">{standard.caution}</p>}
+        </details>}
       </section>
       <section>
         <h4><ShieldCheck size={17}/>分类与分级</h4>
@@ -44,10 +51,12 @@ export function Details({ row, position, total, move, back, review }: Props) {
           <p className="source"><FileText size={14}/>{result.source}</p>
           {result.reference && status !== '已复核' && <p className="notice">仅有标准参考值。实际级别还需结合数据规模、覆盖范围与使用场景核定。</p>}
         </> : candidates.length ? <>
-          <p className="notice">同一术语有多条规则，需核对所属业务。</p>
-          {candidates.map(c => <p key={c.path}>{c.path} · {c.grade} 级</p>)}
-          <p className="source">{candidates[0].source}</p>
-        </> : <p className="muted">{term ? '演示规则未覆盖该术语，需补充判定依据。' : '术语未确认，已跳过分类分级。'}</p>}
+          <p className="notice">{row.relatedTerm ? `仅字段名「${row.relatedTerm}」相同，需核对业务对象和用途。` : '同一术语有多条规则，需核对所属业务。'}</p>
+          {candidates.map(c => <div key={`${c.path}:${c.grade}`} className="entry">
+            <strong>{c.path} · {c.grade} 级</strong>
+            <p>{c.source}</p>
+          </div>)}
+        </> : <p className="muted">{term ? '当前目录未覆盖该术语，需补充判定依据。' : '术语未确认，已跳过分类分级。'}</p>}
       </section>
       {row.history.length > 0 && <section>
         <h4><History size={16}/>复核记录</h4>

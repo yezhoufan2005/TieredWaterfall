@@ -114,7 +114,9 @@ function Workbench({ initial }: {initial: Task}) {
     <header>
       <div className="brand"><Waves size={26} strokeWidth={2.5}/>TieredWaterfall</div>
       <span className="product">水利数据分类分级</span>
-      <span className="mode">本地演示</span>
+      <span className="mode" title={task.catalog.version}>
+        {task.catalog.version === 'reference-v1' ? '仅内置参考' : task.catalog.version.startsWith('sl323-') ? '本地标准库' : '演示目录'}
+      </span>
       <Button type="text" icon={<BookOpen size={16}/>} onClick={() => setDialog('terms')}>标准与规则</Button>
     </header>
     <div className="task">
@@ -160,19 +162,20 @@ function Workbench({ initial }: {initial: Task}) {
         </div>
       </div>
       {active ? <Details row={active} position={position} total={visible.length}
+        standard={task.catalog.fields?.[`${active.table}.${active.code}`.toUpperCase()]}
         back={() => { setShowDetail(false); focusRow(active.id) }} move={offset => select(visible[position + offset].id)}
         review={edit => setDialog(edit ? 'edit' : 'review')}/>
         : <aside className="details empty">未选择字段</aside>}
     </main>
     {dialog === 'import' && <ImportDialog busy={busy} close={close} load={(fields, name) => submit(() => load(fields, name))}/>}
-    {dialog === 'terms' && <RuleDialog rules={rules} close={close}/>}
+    {dialog === 'terms' && <RuleDialog catalog={task.catalog} close={close}/>}
     {active && (dialog === 'edit' || dialog === 'review') && <ReviewDialog rules={rules} busy={busy} row={active} close={close} edit={dialog === 'edit'} save={change => submit(() => save(change))}/>}
     <Modal title="导出结果" open={dialog === 'export'} onCancel={close} cancelText="取消" okText="导出全部 CSV"
-      onOk={() => {download('演示核对结果.csv', exportCsv(rows)); close()}}>
+      onOk={() => {download('字段核对结果.csv', exportCsv(rows, task.catalog.version)); close()}}>
       <p>全部 {rows.length} 个字段 · 本地目录 {task.catalog.version}</p>
       <Button href={`/api/tasks/${task.id}/export`} icon={<Download size={15}/>} onClick={close}>下载全部 XLSX</Button>
       {rows.length !== visible.length && <Button disabled={!visible.length} onClick={() => {
-        download('筛选结果.csv', exportCsv(visible)); close()
+        download('筛选结果.csv', exportCsv(visible, task.catalog.version)); close()
       }}>仅导出当前筛选的 {visible.length} 条</Button>}
     </Modal>
   </div>

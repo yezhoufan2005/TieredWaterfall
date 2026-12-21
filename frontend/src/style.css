@@ -100,6 +100,12 @@ section strong { font-weight: 500; }
 .import-actions { flex-wrap: wrap; margin: 18px 0; }
 .file-picker { position: relative; border: 1px solid #b1cbc8; color: var(--brand); border-radius: 6px; padding: 5px 12px; overflow: hidden; }
 .file-picker input { cursor: pointer; position: absolute; inset: 0; width: 100%; opacity: 0; }
+.evidence { margin-top: 10px; font-size: 13px; }
+.evidence summary { color: var(--brand); cursor: pointer; }
+.catalog-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0; }
+.catalog-tools .ant-input-affix-wrapper { flex: 1 1 200px; max-width: 340px; }
+.preview th { position: sticky; top: 0; text-align: left; }
+.preview .choice { border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .preview { overflow: auto; max-height: 48dvh; }
 .preview table { min-width: 440px; }
 .preview td { min-width: 84px; }

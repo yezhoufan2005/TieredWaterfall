@@ -18,7 +18,7 @@ function unwrap<T>(response: { data?: T; error?: unknown; response: Response }):
 }
 
 export async function createTask(fields: Field[], name: string): Promise<Task> {
-  return unwrap(await api.POST('/api/tasks', { body: { fields, name: name || '雨水情 · 合成样例' } }))
+  return unwrap(await api.POST('/api/tasks', { body: { fields, demo: !name, name: name || '雨水情 · 合成样例' } }))
 }
 
 export async function openTask(): Promise<Task> {

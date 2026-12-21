@@ -18,8 +18,8 @@ def client(tmp_path):
         yield session
 
 
-def create(client, fields):
-    response = client.post("/api/tasks", json={"name": "示例", "fields": fields})
+def create(client, fields, demo=False):
+    response = client.post("/api/tasks", json={"name": "示例", "fields": fields, "demo": demo})
     assert response.status_code == 201, response.text
     return response.json()
 
@@ -41,11 +41,20 @@ def test_same_code_in_different_tables(client):
     assert missing["result"] is None and conflict["candidates"] == []
 
 
+def test_builtin_reference_rejects_unverified_descriptions(client):
+    task = create(client, [field(note="水位"), {**field(3), "tableNote": "无关表"}])
+    for row in task["rows"]:
+        assert row["status"] == "待确认"
+        assert "描述" in row["termSource"]
+        assert not row["term"] and not row["candidates"]
+        assert row["result"] is None
+
+
 def test_review_survives_restart_and_rejects_old_version(tmp_path, monkeypatch):
     path = tmp_path / "tasks.db"
     with TestClient(create_app(path)) as client:
         assert client.get("/api/tasks/latest").json() is None
-        task = create(client, [field(3, "DEMO_IRR", "IRNM")])
+        task = create(client, [field(3, "DEMO_IRR", "IRNM")], demo=True)
         assert task["rows"][0]["result"] is None
         url = f"/api/tasks/{task['id']}/rows/3/reviews"
         change = {"version": 0, "term": "灌区名称", "choice": 1, "reason": "取用水户"}

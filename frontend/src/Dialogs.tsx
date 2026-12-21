@@ -1,8 +1,8 @@
 import { useState } from 'react'
-import { Button, Input, Modal } from 'antd'
-import { Download, FileSpreadsheet, Upload } from 'lucide-react'
+import { Button, Input, Modal, Pagination, Segmented } from 'antd'
+import { Download, FileSpreadsheet, Search, Upload } from 'lucide-react'
 import { columns, download, parseInput } from './csv'
-import { previewExcel, type Field, type RecordRow, type Review, type Rules } from './api'
+import { previewExcel, type Field, type RecordRow, type Review, type Rules, type Task } from './api'
 import { samples } from './samples'
 
 type Closable = { close: () => void }
@@ -69,7 +69,7 @@ export function ReviewDialog({ row, edit, save, close, busy, rules }: Closable &
   const current = row
   const [term, setTerm] = useState(current.term)
   const [reason, setReason] = useState('')
-  const [index, setIndex] = useState(current.candidates.length === 1 ? 0 : -1)
+  const [index, setIndex] = useState(current.candidates.length === 1 && !row.relatedTerm ? 0 : -1)
   const choice = edit ? undefined : current.candidates[index]
   const valid = reason.trim() && (edit ? term.trim() && term.trim() !== current.term : choice)
   return <Modal open title={edit ? '修正业务术语' : '人工复核'} cancelText="取消"
@@ -83,10 +83,13 @@ export function ReviewDialog({ row, edit, save, close, busy, rules }: Closable &
       <p className="muted">保存后旧分类和级别失效，历史记录保留。</p>
     </> : <>
       <strong>{term}</strong>
-      {current.candidates.map((option, i) => <label key={option.path} className="choice">
-        <input name="choice" type="radio" checked={index === i} onChange={() => setIndex(i)}/>
-        {option.path} · {option.grade} 级
-      </label>)}
+      {row.relatedTerm && <p className="notice">仅字段名「{row.relatedTerm}」相同，尚未确认适用范围。</p>}
+      <div className="preview">
+        {current.candidates.map((option, i) => <label key={`${option.path}:${option.grade}`} className="choice">
+          <input name="choice" type="radio" checked={index === i} onChange={() => setIndex(i)}/>
+          <span>{option.path} · {option.grade} 级<br/><small>{option.source}</small></span>
+        </label>)}
+      </div>
       {choice?.reference && <p className="notice">当前为最低参考级别，请核实适用场景后再确认。</p>}
     </>}
     <label htmlFor="reason">{edit ? '修改原因' : '复核依据'}</label>
@@ -94,13 +97,38 @@ export function ReviewDialog({ row, edit, save, close, busy, rules }: Closable &
   </Modal>
 }
 
-export function RuleDialog({ close, rules }: Closable & {rules: Rules}) {
-  return <Modal open title="标准与规则 · 演示条目" onCancel={close} width={720} footer={null}>
-    <p>SL 323—2011 · 第 6.12 节表 53：ST_SED_R.S 对应含沙量，单位 kg/m³。</p>
-    <div className="preview"><table><thead><tr><th>术语</th><th>分类路径</th><th>级别</th><th>来源</th></tr></thead>
-      <tbody>{Object.entries(rules).flatMap(([term, candidates]) => candidates.map(option =>
-        <tr key={term + option.path}><td>{term}</td><td>{option.path}</td>
-          <td>{option.reference && '最低参考 '}{option.grade} 级</td><td>{option.source}</td></tr>))}</tbody>
-    </table></div>
+export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalog']}) {
+  const [view, setView] = useState('规则候选')
+  const [query, setQuery] = useState('')
+  const [page, setPage] = useState(1)
+  const fields = view === '标准字段'
+  const headers = fields ? ['表名与字段', '标准术语', '类型与单位', '定义与出处'] : ['术语检索键', '分类路径', '级别', '来源']
+  const entries = fields
+    ? Object.entries(catalog.fields ?? {}).map(([key, f]) => [key, `${f.tableName}-${f.name}`,
+        [f.dataType, f.unit].join(' '), [f.description, f.source, f.caution].filter(Boolean).join(' · ')])
+    : Object.entries(catalog.rules).flatMap(([term, options]) => options.map(c =>
+        [term, c.path, `${c.reference ? '最低参考 ' : ''}${c.grade} 级`, c.source]))
+  const normalize = (text: string) => text.normalize('NFKC').replace(/\s/g, '').replace(/[—–]/g, '-').toUpperCase()
+  const search = normalize(query)
+  const matches = search ? entries.filter(row => row.some(cell => normalize(cell).includes(search))) : entries
+  const size = 20
+  return <Modal open title="标准与规则" onCancel={close} width={860} footer={null}>
+    <p className="muted">任务目录 · {catalog.version}</p>
+    <div className="catalog-tools">
+      <Segmented options={['规则候选', '标准字段']} value={view}
+        onChange={value => {setView(value); setQuery(''); setPage(1)}}/>
+      <Input aria-label="检索目录" placeholder={fields ? '表名、字段或定义' : '术语、分类或来源'} prefix={<Search size={15}/>}
+        value={query} allowClear onChange={e => {setQuery(e.target.value); setPage(1)}}/>
+    </div>
+    <div className="preview" key={`${view}-${page}-${query}`}>
+      <table aria-label={view}><thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{matches.slice((page - 1) * size, page * size).map(row =>
+          <tr key={row.join('|')}>{row.map((v, i) => <td key={headers[i]}>{v}</td>)}</tr>)}</tbody>
+      </table>
+      {!matches.length && <p className="empty">{entries.length ? '没有匹配条目' : '当前任务未加载标准字段库'}</p>}
+    </div>
+    <div className="catalog-tools"><small>共 {matches.length} 条</small>
+      <Pagination simple hideOnSinglePage pageSize={size} current={page} total={matches.length} onChange={setPage}/>
+    </div>
   </Modal>
 }

@@ -11,7 +11,8 @@ from pydantic import BaseModel, Field
 from xlrd import XLRDError
 from xlrd.compdoc import CompDocError
 
-from .domain import Metadata, RecordRow, Required, ReviewRequest
+from .catalog import CATALOG, REFERENCES
+from .domain import Catalog, Metadata, RecordRow, Required, ReviewRequest
 from .store import Conflict, Store, Task
 from .workbooks import MAX_BYTES, MAX_ROWS, Preview, export_excel, preview_excel
 
@@ -19,11 +20,15 @@ from .workbooks import MAX_BYTES, MAX_ROWS, Preview, export_excel, preview_excel
 class TaskRequest(BaseModel):
     name: Required
     fields: list[Metadata] = Field(min_length=1, max_length=MAX_ROWS)
+    demo: bool = Field(default=False, strict=True)
 
 
-def create_app(database: Path) -> FastAPI:
+def create_app(database: Path, catalog_path: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.catalog = (
+            Catalog.model_validate_json(catalog_path.read_bytes()) if catalog_path else REFERENCES
+        )
         app.state.store = Store(database)
         try:
             yield
@@ -64,7 +69,8 @@ def create_app(database: Path) -> FastAPI:
     @app.post("/api/tasks", status_code=201)
     def create_task(request: TaskRequest) -> Task:
         try:
-            return app.state.store.create(request.name, request.fields)
+            catalog = CATALOG if request.demo else app.state.catalog
+            return app.state.store.create(request.name, request.fields, catalog)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
@@ -104,4 +110,10 @@ def create_app(database: Path) -> FastAPI:
     return app
 
 
-app = create_app(Path(os.environ.get("TW_DATABASE", ".local/tasks.sqlite3")))
+catalog_path = Path(".local/catalog.json")
+if configured := os.getenv("TW_CATALOG"):
+    catalog_path = Path(configured)
+app = create_app(
+    Path(os.environ.get("TW_DATABASE", ".local/tasks.sqlite3")),
+    catalog_path if configured or catalog_path.is_file() else None,
+)

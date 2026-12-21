@@ -1,0 +1,164 @@
+from io import BytesIO
+
+import pytest
+from fastapi.testclient import TestClient
+from openpyxl import Workbook, load_workbook
+
+from backend.app.api import create_app
+from backend.app.catalog import classify
+from backend.app.domain import Candidate, Catalog, Metadata, StandardField
+from scripts.audit_materials import RULE_COLUMNS
+from scripts.build_catalog import import_rules
+from scripts.sl323 import parse_standard
+
+
+def workbook(path, *rows):
+    book = Workbook()
+    book.active.title = "业务术语"
+    for row in [(), RULE_COLUMNS, *rows]:
+        book.active.append(row)
+    book.save(path)
+
+
+def test_rule_index_retains_rows_and_distinct_grades(tmp_path):
+    path = tmp_path / "rules.xlsx"
+    workbook(
+        path,
+        ("Ａ — 水位", "2级", "甲", "乙"),
+        (),
+        ("A-水位", "2级", "甲", "乙"),
+        ("A-水位", "3级", "甲", "乙"),
+        ("A-水位", "2级", "甲", "丙"),
+    )
+    rules, originals = import_rules(path)
+    assert list(originals) == [3, 5, 6, 7]
+    first, second, third = rules["A-水位"]
+    assert "第 3 行「Ａ — 水位」" in first.source and "第 5 行" in first.source
+    assert first.path == second.path != third.path
+    assert first.grade != second.grade
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        ("示例", "6级", "甲"),
+        ("示例", "2级", "甲", None, "乙"),
+        ("示例", "2级", "甲", None, None, None, None, "3级(99)"),
+    ],
+)
+def test_unusable_rule_stops_build(tmp_path, row):
+    path = tmp_path / "rules.xlsx"
+    workbook(path, row)
+    with pytest.raises(ValueError, match="第 3 行"):
+        import_rules(path)
+
+
+def synthetic_pages():
+    # 模拟续表无表头、序号跳跃及空行，不使用标准原文。
+    pages = {n: ("", []) for n in range(14, 103)}
+    for n in range(103, 126):
+        pages[n] = ("", [[["编号", "名称", "表标识" if n < 107 else "字段标识"]]])
+    header = ["序号", "字段名", "字段标识", "类型及长度", "是否允许空值", "计量单位", "主键序号"]
+    for i in range(1, 78):
+        pages[103][1][0].append([str(i), f"示例{i}", f"ST_{i}", f"ST_01_{i}"])
+        text = (
+            f"5.{i} 示例{i}\n5.{i}.1 一般规定\n示例。\n表标识：ST_{i}。\n"
+            f"表编号：ST_01_{i}。\n表{i} 示例表结构\n1 指标1 X1 N(4)\n"
+        )
+        pages[i + 13] = (text, [[header, ["1", "指标1", "X1", "N(4)", "", "", ""]]])
+        if i == 77:
+            pages[91] = (
+                "3 指标2 X2 N(3)\n",
+                [[["3", "指标2", "X2", "N(3)", "", "m3", ""], ["4", "", "", "", "", "", ""]]],
+            )
+        n = 91 if i == 77 else i + 13
+        pages[n] = (pages[n][0] + "表结构各字段描述如下：\n指标1：定义。\n", pages[n][1])
+    for i in range(1, 430):
+        pages[107][1][0].append([str(i), f"指标{i}", f"X{i}", "N(4)", ""])
+    return pages
+
+
+def test_grid_continuation_and_appendix_checks():
+    pages = synthetic_pages()
+    fields, report = parse_standard(pages)
+    assert len(fields) == 78 and len(report) == 77
+    assert fields["ST_77.X1"].description == "定义。"
+    value = fields["ST_77.X2"]
+    assert value.unit == "m³" and value.caution and "PDF 第 91 页" in value.source
+    assert any("空行" in issue for issue in report[-1]["issues"])
+    assert any("上一序号" in issue for issue in report[-1]["issues"])
+    pages[103][1][0][1][2] = "ST_UNKNOWN"
+    with pytest.raises(ValueError, match="附录 A"):
+        parse_standard(pages)
+
+
+def test_missing_continuation_is_not_silently_dropped():
+    pages = synthetic_pages()
+    pages[91][1].clear()
+    with pytest.raises(ValueError, match="网格与正文字段不一致"):
+        parse_standard(pages)
+
+
+def sample_catalog():
+    standard = StandardField(
+        tableName="示例表",
+        name="水位",
+        source="示例页",
+        dataType="N(4)",
+        unit="m",
+        description="示例水位。",
+        purpose="示例。",
+    )
+    candidate = Candidate(path="甲 / 乙", grade=3, source="示例行")
+    return Catalog(version="test-v1", fields={"ST_EX_R.Z": standard}, rules={"水位": [candidate]})
+
+
+def test_no_fallback_during_conflict_or_full_term_match():
+    catalog = sample_catalog()
+    meta = Metadata(id=1, table="st_ex_r", code="z", note="预报水位", tableNote="无")
+    assert not classify(meta, catalog).candidates
+    meta.note = "水位"
+    catalog.rules["示例表-水位"] = [Candidate(path="丙", grade=2, source="示例")]
+    assert classify(meta, catalog).result.grade == 2
+    catalog.fields["ST_EX_R.Z"].caution = "类型待核对"
+    assert classify(meta, catalog).status == "待确认"
+
+
+def test_loaded_catalog_review_snapshot_and_export(tmp_path):
+    catalog = sample_catalog()
+    path = tmp_path / "catalog.json"
+    path.write_text(catalog.model_dump_json())
+    database = tmp_path / "tasks.db"
+    fields = [
+        {"id": i, "table": table, "code": code, "tableNote": "", "note": ""}
+        for i, (table, code) in enumerate([("ST_EX_R", "Z"), ("DEMO_IRR", "IRNM")], 2)
+    ]
+    with TestClient(create_app(database, path)) as client:
+        task = client.post("/api/tasks", json={"name": "合成样例", "fields": fields}).json()
+        row, demo = task["rows"]
+        assert not demo["term"] and not demo["candidates"]
+        assert row["term"] == "示例表-水位" and row["relatedTerm"] == "水位"
+        assert row["result"] is None and row["status"] == "待复核"
+        sheet = load_workbook(BytesIO(client.get("/api/tasks/1/export").content)).active
+        assert (
+            sheet["K2"].value is None
+            and sheet["Q2"].value == "水位"
+            and "示例行" in sheet["R2"].value
+        )
+        assert (
+            client.post("/api/tasks", json={"name": "样例", "fields": fields, "demo": True}).json()[
+                "rows"
+            ][1]["term"]
+            == "灌区名称"
+        )
+    with TestClient(create_app(database)) as client:
+        url = "/api/tasks/1/rows/2/reviews"
+        choice = client.post(
+            url, json={"version": 0, "term": row["term"], "choice": 0, "reason": "已核对用途"}
+        ).json()
+        assert choice["status"] == "已复核" and choice["relatedTerm"] == "水位"
+        revised = client.post(
+            url, json={"version": 1, "term": "水 位", "reason": "确认术语"}
+        ).json()
+        assert not revised["relatedTerm"] and revised["status"] == "已匹配"
+        assert revised["result"]["source"] == "示例行"
