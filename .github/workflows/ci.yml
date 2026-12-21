@@ -2,7 +2,9 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
 
 permissions:
   contents: read
@@ -12,6 +14,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: 校验 Squash 标题
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          node <<'JS'
+          const title = process.env.PR_TITLE
+          const pattern = /^(feat|fix|docs|refactor|test|perf|build|ci|chore|style|revert)(\([a-z0-9]+(?:-[a-z0-9]+)*\))?: \S.*$/u
+          if (!pattern.test(title) || [...title].length > 72 || /\(#\d+\)$/.test(title)) {
+            console.error('请用 type(scope): 摘要，最多 72 字符，勿手写 PR 编号。见 CONTRIBUTING.md。')
+            process.exitCode = 1
+          }
+          JS
+
   material-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 10

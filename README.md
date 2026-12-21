@@ -38,6 +38,7 @@ API 文档在 http://127.0.0.1:8000/docs 。后端接口改变时运行 `pnpm --
 
 - [路线图与当前任务](docs/roadmap.md)
 - [协作与开发约定](CLAUDE.md)
+- [提交与 Squash 合入规范](CONTRIBUTING.md)
 - [决策记录](docs/adr/)
 - [材料检查说明](docs/data-and-rules.md)
 
