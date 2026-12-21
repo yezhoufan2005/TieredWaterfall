@@ -1,0 +1,25 @@
+.DS_Store
+
+# 原始材料与由其产生的本地数据
+/materials/
+/.local/
+
+# 凭据与本地配置
+.env
+.env.*
+!.env.example
+/.claude/settings.local.json
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# 前端构建与浏览器测试
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
