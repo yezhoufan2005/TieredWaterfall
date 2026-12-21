@@ -30,9 +30,21 @@ class Candidate(BaseModel):
     reference: bool = False
 
 
+class StandardField(BaseModel):
+    tableName: Required
+    name: Required
+    source: Required
+    dataType: Required
+    unit: str
+    description: str
+    purpose: str
+    caution: str = ""
+
+
 class Catalog(BaseModel):
     version: str
     rules: dict[str, list[Candidate]]
+    fields: dict[str, StandardField] = Field(default_factory=dict)
 
 
 class ReviewRequest(BaseModel):
@@ -58,6 +70,7 @@ class RecordRow(Metadata):
     term: str
     termSource: str
     candidates: list[Candidate]
+    relatedTerm: str = ""
     result: Candidate | None
     status: Literal["待确认", "待复核", "已匹配", "已复核"]
     history: list[Review]
@@ -69,19 +82,25 @@ def term_key(value: str) -> str:
 
 
 def decide(
-    field: Metadata, original: str, source: str, catalog: Catalog, history: list[Review]
+    field: Metadata,
+    original: str,
+    source: str,
+    catalog: Catalog,
+    history: list[Review],
+    field_name: str = "",
 ) -> RecordRow:
     last = history[-1] if history else None
     term = last.term if last else original
-    candidates = [
-        item
-        for key, options in catalog.rules.items()
-        if term and term_key(key) == term_key(term)
-        for item in options
-    ]
+    candidates = catalog.rules.get(term_key(term), []) if term else []
+    related = ""
+    # 仅使用标准字段名召回，不从任意术语截取后缀。同名不证明业务对象相同。
+    if term and not candidates and field_name:
+        candidates = catalog.rules.get(term_key(field_name), [])
+        if candidates:
+            related = field_name
     # 更改术语后只考虑新一轮的选择，不沿用上次复核的结论。
     selected = last.choice if last else None
-    result = selected or (candidates[0] if len(candidates) == 1 else None)
+    result = selected or (candidates[0] if len(candidates) == 1 and not related else None)
     if selected:
         status = "已复核"
     elif not term:
@@ -97,6 +116,7 @@ def decide(
         termSource=source,
         candidates=candidates,
         result=result,
+        relatedTerm=related,
         status=status,
         history=history,
     )
@@ -120,4 +140,5 @@ def revise(row: RecordRow, request: ReviewRequest, catalog: Catalog) -> RecordRo
         row.termSource if choice else "人工修正",
         catalog,
         [*row.history, review],
+        row.relatedTerm if choice else "",
     )

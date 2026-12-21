@@ -157,6 +157,10 @@ export interface components {
             rules: {
                 [key: string]: components["schemas"]["Candidate"][];
             };
+            /** Fields */
+            fields?: {
+                [key: string]: components["schemas"]["StandardField"];
+            };
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -205,6 +209,11 @@ export interface components {
             termSource: string;
             /** Candidates */
             candidates: components["schemas"]["Candidate"][];
+            /**
+             * Relatedterm
+             * @default
+             */
+            relatedTerm: string;
             result: components["schemas"]["Candidate"] | null;
             /**
              * Status
@@ -238,6 +247,28 @@ export interface components {
             /** Choice */
             choice?: number | null;
         };
+        /** StandardField */
+        StandardField: {
+            /** Tablename */
+            tableName: string;
+            /** Name */
+            name: string;
+            /** Source */
+            source: string;
+            /** Datatype */
+            dataType: string;
+            /** Unit */
+            unit: string;
+            /** Description */
+            description: string;
+            /** Purpose */
+            purpose: string;
+            /**
+             * Caution
+             * @default
+             */
+            caution: string;
+        };
         /** Task */
         Task: {
             /** Id */
@@ -254,6 +285,11 @@ export interface components {
             name: string;
             /** Fields */
             fields: components["schemas"]["Metadata"][];
+            /**
+             * Demo
+             * @default false
+             */
+            demo: boolean;
         };
         /** ValidationError */
         ValidationError: {

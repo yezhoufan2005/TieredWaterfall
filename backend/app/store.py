@@ -5,7 +5,7 @@ from alembic.config import Config
 from pydantic import BaseModel
 from sqlalchemy import MetaData, create_engine, select
 
-from .catalog import CATALOG, classify
+from .catalog import classify
 from .domain import Catalog, Metadata, RecordRow, ReviewRequest, revise
 
 
@@ -34,13 +34,13 @@ class Store:
         self.tasks = metadata.tables["tasks"]
         self.records = metadata.tables["records"]
 
-    def create(self, name: str, fields: list[Metadata]) -> Task:
+    def create(self, name: str, fields: list[Metadata], catalog: Catalog) -> Task:
         if len({f.id for f in fields}) != len(fields):
             raise ValueError("来源序号重复")
-        rows = [classify(field) for field in sorted(fields, key=lambda item: item.id)]
+        rows = [classify(field, catalog) for field in sorted(fields, key=lambda item: item.id)]
         with self.engine.begin() as conn:
             result = conn.execute(
-                self.tasks.insert().values(name=name, catalog=CATALOG.model_dump())
+                self.tasks.insert().values(name=name, catalog=catalog.model_dump())
             )
             task_id = result.inserted_primary_key[0]
             conn.execute(
@@ -55,7 +55,7 @@ class Store:
                     for row in rows
                 ],
             )
-        return Task(id=task_id, name=name, catalog=CATALOG, rows=rows)
+        return Task(id=task_id, name=name, catalog=catalog, rows=rows)
 
     def get(self, task_id: int | None = None) -> Task | None:
         query = select(self.tasks).order_by(self.tasks.c.id.desc()).limit(1)

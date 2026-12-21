@@ -3,7 +3,6 @@
 import argparse
 import json
 import re
-import unicodedata
 from collections import Counter, defaultdict
 from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
@@ -12,20 +11,19 @@ from pathlib import Path
 import xlrd
 from openpyxl import load_workbook
 
+from backend.app.domain import term_key
+
 RULE_FILE = "水利数据分类分级标准_业务术语.xlsx"
 MANUAL_FILE = "雨水情-人工结果.xls"
 HISTORICAL_FILE = "雨水情_全量字段分类分级.xlsx"
 METADATA = ("表名", "表描述", "字段名", "字段描述")
-DASHES = str.maketrans({"—": "-", "–": "-"})
+LEVELS = ("一级分类", "二级分类", "三级分类", "四级分类", "五级分类")
+RULE_COLUMNS = ("业务术语*", "固定分级*", *LEVELS, "动态分级(XXXX行)", "分级依据")
 PARENS = str.maketrans({"（": "(", "）": ")"})
 
 
 def text(value: object) -> str:
     return "" if value is None else str(value).strip()
-
-
-def term_key(value: str) -> str:
-    return re.sub(r"\s+", "", unicodedata.normalize("NFKC", value)).translate(DASHES)
 
 
 def comparison_key(value: str) -> str:
@@ -73,12 +71,11 @@ def manual_rows(path: Path, columns: Sequence[str]) -> dict[int, dict[str, str]]
 
 def audit(directory: Path) -> dict[str, object]:
     labels = ("业务术语", "分类", "分级")
-    levels = ("一级分类", "二级分类", "三级分类", "四级分类", "五级分类")
-    rule_columns = ("业务术语*", "固定分级*", *levels, "动态分级(XXXX行)", "分级依据")
+    levels = LEVELS
     rules = defaultdict(set)
     rule_count = dynamic_blank = basis_blank = 0
     with xlsx_rows(directory / RULE_FILE, "业务术语") as rows:
-        for number, row in named_rows(rows, 2, rule_columns):
+        for number, row in named_rows(rows, 2, RULE_COLUMNS):
             key = term_key(row["业务术语*"])
             if not key or not row["固定分级*"]:
                 raise ValueError(f"规则库第 {number} 行缺少术语或固定分级")

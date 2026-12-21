@@ -26,15 +26,18 @@ export function parseInput(csv: string) {
   return { fields, ignored: headers.filter(name => !columns.includes(name)) }
 }
 
-export function exportCsv(rows: RecordRow[]) {
+export function exportCsv(rows: RecordRow[], version: string) {
   const data = rows.map(row => {
     const { term, status, result } = row
     return [row.id, row.table, row.tableNote, row.code, row.note, term, result?.path,
-      result?.reference ? result.grade : '', status === '已匹配' ? result?.grade : '',
-      status === '已复核' ? result?.grade : '', status, result?.source, row.history.at(-1)?.reason]
+      result?.reference ? result.grade : '', result && !result.reference ? result.grade : '',
+      status === '已复核' ? result?.grade : '', status, result?.source, row.history.at(-1)?.reason,
+      version, row.original, row.termSource, row.relatedTerm,
+      row.candidates.map(c => `${c.path} · ${c.grade} 级 · ${c.source}`).join('\n')]
   })
   return Papa.unparse({
-    fields: ['来源序号', ...columns, '业务术语', '分类路径', '最低参考级别', '规则级别', '人工确认级别', '状态', '依据', '复核说明'], data,
+    fields: ['来源序号', ...columns, '业务术语', '分类路径', '最低参考级别', '规则级别', '人工确认级别', '状态', '依据', '复核说明',
+      '目录版本', '初始术语', '术语依据', '同名召回词', '候选与出处'], data,
   }, { escapeFormulae: true })
 }
 

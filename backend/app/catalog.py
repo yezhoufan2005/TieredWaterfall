@@ -1,17 +1,23 @@
-"""M1 小型本地目录：标准参考与合成规则明确分开。"""
+"""标准识别与演示对照隔离，分类只使用当前任务的目录。"""
 
-from .domain import Candidate, Catalog, Metadata, RecordRow, decide
+from .domain import Candidate, Catalog, Metadata, RecordRow, decide, term_key
 
-STANDARD = "SL/T 864—2026 · 表 A.1 · 第 10 页"
+STANDARD = "SL/T 864—2026 · 表 A.1 · PDF 第 18 页（印刷页 10）"
 REALTIME = Candidate(path="水利业务数据 / 水文 / 实时", grade=2, source=STANDARD, reference=True)
-CATALOG = Catalog(
-    version="local-v1",
+REFERENCES = Catalog(
+    version="reference-v1",
     rules={
         "含沙量表-含沙量": [REALTIME],
         "河道水情表-水位": [REALTIME],
         "水情预报成果表-预报水位": [
             Candidate(path="水利业务数据 / 水文 / 预报", grade=3, source=STANDARD, reference=True)
         ],
+    },
+)
+CATALOG = Catalog(
+    version="demo-v1",
+    rules={
+        **REFERENCES.rules,
         "灌区名称": [
             Candidate(
                 path="基础数据 / 水利工程 / 灌区", grade=2, source="业务术语规则库 · 灌区名称"
@@ -49,16 +55,50 @@ TERMS = {
 }
 
 
-def classify(field: Metadata) -> RecordRow:
+def descriptions_agree(
+    field: Metadata, table: str, name: str, purpose: str = "", description: str = ""
+) -> bool:
+    # 缺失描述不否定联合标识，但不能仅凭描述包含关键词就认定一致。
+    return term_key(field.tableNote) in {"", "无", term_key(table), term_key(purpose)} and term_key(
+        field.note
+    ) in {"", "无", term_key(name), term_key(description), term_key(f"{table}-{name}")}
+
+
+def classify(field: Metadata, catalog: Catalog) -> RecordRow:
     key = field.table.upper(), field.code.upper()
-    term = TERMS.get(key, "")
-    source = "演示字段对照表" if term else "当前目录无对应字段"
-    if key == ("ST_SED_R", "S"):
-        source = "SL 323—2011 · 第 6.12 节 · 表 53"
+    term, name, source = "", "", "当前目录无对应字段"
+    standard = catalog.fields.get(".".join(key)) if "." not in field.table + field.code else None
+    if standard:
+        name = standard.name
+        term = f"{standard.tableName}-{name}"
+        source = standard.source
+        if standard.caution:
+            term, source = "", f"{source} · {standard.caution}"
+        elif not descriptions_agree(
+            field, standard.tableName, name, standard.purpose, standard.description
+        ):
+            term, source = "", f"{source} · 输入描述与标准未能确认一致"
+    elif catalog is CATALOG or catalog is REFERENCES:
+        candidate = TERMS.get(key, "")
+        if candidate in REFERENCES.rules:
+            term = candidate
+            source = (
+                "SL 323—2011 · "
+                + {
+                    "ST_SED_R": "第 6.12 节 · 表 53",
+                    "ST_RIVER_R": "第 6.5 节",
+                    "ST_FORECAST_F": "第 7.2 节 · 表 99",
+                }[key[0]]
+            )
+            table_name, field_name = candidate.split("-", 1)
+            if catalog is REFERENCES and not descriptions_agree(field, table_name, field_name):
+                term, source = "", f"{source} · 输入描述与内置参考未能确认一致"
+        elif candidate and catalog is CATALOG:
+            term, source = candidate, "演示字段对照表"
     context = field.tableNote + field.note
     if term and (
         (key[0].endswith("_R") and "预报" in context)
         or (key[0].endswith("_F") and "实时" in context)
     ):
         term, source = "", "描述中的业务环节与表标识冲突"
-    return decide(field, term, source, CATALOG, [])
+    return decide(field, term, source, catalog, [], name)

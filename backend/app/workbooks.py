@@ -93,6 +93,8 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
             "分类分级依据",
             "复核说明",
             "目录版本",
+            "同名召回词",
+            "候选与出处",
         ]
     )
     for row in rows:
@@ -115,6 +117,8 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
                 result.source if result else None,
                 row.history[-1].reason if row.history else None,
                 version,
+                row.relatedTerm,
+                "\n".join(f"{c.path} · {c.grade} 级 · {c.source}" for c in row.candidates),
             ]
         )
     for column in sheet.columns:
