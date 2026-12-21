@@ -15,10 +15,14 @@ PR 标题即合入标题的主体，格式为 `type(scope): 摘要`，作用域�
 
 例如：`feat(rules): 按业务上下文筛选同名术语`、`fix: 修正复核后导出的来源行号`。PR 标题不手写 PR 编号，合入时保留 GitHub 生成的 `(#编号)`。正文沿用经过整理的 PR 描述，删除模板提示、临时日志和重复提交列表。
 
-合入前审阅最终差异，确认 `pr-title`、`material-audit` 和 `frontend` 通过、讨论已解决且分支与主线同步。单人开发不要求第二人批准。只用 **Squash and Merge**，不跳过检查。使用 CLI 时核对最新 PR 标题和正文，指定已验证的提交 SHA 和自己的 noreply 邮箱：
+合入前审阅最终差异，确认 `pr-title`、`material-audit` 和 `frontend` 通过、讨论已解决且分支与主线同步。单人开发不要求第二人批准。只用 **Squash and Merge**，不跳过检查。
+
+本地 `git config user.email` 不控制 GitHub 生成的合入提交。合入自己的 PR 前，在 [GitHub 邮箱设置](https://github.com/settings/emails) 中确认已启用 **Keep my email addresses private**，核对账号提供的 noreply 地址。使用 CLI 时核对最新 PR 标题和正文，指定已验证的提交 SHA 和该地址：
 
 ```sh
 gh pr merge <编号> --squash --match-head-commit <已核验的SHA> --author-email <自己的noreply邮箱>
 ```
 
-合入后确认 PR 状态与主线 CI，本地 `main` 只做快进同步。下一项任务重新从主线开分支，不复用已 squash 的分支。出现回归时通过新 PR 回退该条合并提交，不改写公开历史。
+如果 GitHub 拒绝该地址，暂停合入并检查账号设置。不要改用个人邮箱，也不要在未确认默认邮箱的情况下省略 `--author-email`。
+
+合入后确认 PR 状态、合入提交的作者邮箱与主线 CI，本地 `main` 只做快进同步。下一项任务重新从主线开分支，不复用已 squash 的分支。出现回归时通过新 PR 回退该条合并提交，不改写公开历史。
