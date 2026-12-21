@@ -1,0 +1,48 @@
+import Papa from 'papaparse'
+import { decision, type Field, type RecordRow } from './demo'
+
+export const columns = ['表名', '表描述', '字段名', '字段描述']
+
+export function parseInput(csv: string) {
+  const { data, errors } = Papa.parse<string[]>(csv, { delimiter: ',' })
+  if (errors.length) throw new Error('CSV 引号或分隔符不正确')
+  const headers = data[0]?.map(value => value.trim()) ?? []
+  const indexes = columns.map(name => {
+    const index = headers.indexOf(name)
+    if (index === -1 || headers.lastIndexOf(name) !== index) throw new Error(`缺少或重复列：${name}`)
+    return index
+  })
+  const fields: Field[] = []
+  data.slice(1).forEach((cells, i) => {
+    if (cells.every(value => !value.trim())) return
+    const id = i + 2
+    if (cells.length !== headers.length) throw new Error(`第 ${id} 条记录与表头列数不符`)
+    const [table, tableNote, code, note] = indexes.map(index => cells[index].trim())
+    if (!table || !code) throw new Error(`第 ${id} 条记录缺少表名或字段名`)
+    fields.push({ id, table, tableNote, code, note })
+  })
+  if (!fields.length) throw new Error('没有有效字段记录')
+  if (fields.length > 2000) throw new Error('原型仅支持 2,000 行以内的 CSV')
+  return { fields, ignored: headers.filter(name => !columns.includes(name)) }
+}
+
+export function exportCsv(rows: RecordRow[]) {
+  const data = rows.map(row => {
+    const { term, status, result } = decision(row)
+    return [row.id, row.table, row.tableNote, row.code, row.note, term, result?.path,
+      result?.reference ? result.grade : '', status === '已匹配' ? result?.grade : '',
+      status === '已复核' ? result?.grade : '', status, result?.source, row.history.at(-1)?.reason]
+  })
+  return Papa.unparse({
+    fields: ['来源序号', ...columns, '业务术语', '分类路径', '最低参考级别', '规则级别', '人工确认级别', '状态', '依据', '复核说明'], data,
+  }, { escapeFormulae: true })
+}
+
+export function download(name: string, csv: string) {
+  const url = URL.createObjectURL(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = name
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
