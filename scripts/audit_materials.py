@@ -61,6 +61,16 @@ def xlsx_rows(path: Path, sheet: str) -> Iterator[Iterator[Sequence[object]]]:
         workbook.close()
 
 
+def manual_rows(path: Path, columns: Sequence[str]) -> dict[int, dict[str, str]]:
+    workbook = xlrd.open_workbook(str(path), on_demand=True)
+    try:
+        sheet = workbook.sheet_by_name("任务")
+        rows = (sheet.row_values(index) for index in range(sheet.nrows))
+        return dict(named_rows(rows, 2, columns))
+    finally:
+        workbook.release_resources()
+
+
 def audit(directory: Path) -> dict[str, object]:
     labels = ("业务术语", "分类", "分级")
     levels = ("一级分类", "二级分类", "三级分类", "四级分类", "五级分类")
@@ -77,13 +87,7 @@ def audit(directory: Path) -> dict[str, object]:
             dynamic_blank += not row["动态分级(XXXX行)"]
             basis_blank += not row["分级依据"]
 
-    workbook = xlrd.open_workbook(str(directory / MANUAL_FILE), on_demand=True)
-    try:
-        sheet = workbook.sheet_by_name("任务")
-        rows = (sheet.row_values(index) for index in range(sheet.nrows))
-        manual = dict(named_rows(rows, 2, (*METADATA, *labels)))
-    finally:
-        workbook.release_resources()
+    manual = manual_rows(directory / MANUAL_FILE, (*METADATA, *labels))
 
     exact = exact_hits = 0
     source_rows = set()
