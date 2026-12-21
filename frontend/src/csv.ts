@@ -1,5 +1,5 @@
 import Papa from 'papaparse'
-import { decision, type Field, type RecordRow } from './demo'
+import type { Field, RecordRow } from './api'
 
 export const columns = ['表名', '表描述', '字段名', '字段描述']
 
@@ -28,7 +28,7 @@ export function parseInput(csv: string) {
 
 export function exportCsv(rows: RecordRow[]) {
   const data = rows.map(row => {
-    const { term, status, result } = decision(row)
+    const { term, status, result } = row
     return [row.id, row.table, row.tableNote, row.code, row.note, term, result?.path,
       result?.reference ? result.grade : '', status === '已匹配' ? result?.grade : '',
       status === '已复核' ? result?.grade : '', status, result?.source, row.history.at(-1)?.reason]

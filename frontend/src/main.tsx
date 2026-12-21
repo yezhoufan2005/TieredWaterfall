@@ -1,22 +1,38 @@
-import { StrictMode, useRef, useState } from 'react'
+import { StrictMode, useRef, useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button, ConfigProvider, Input, Modal, Tooltip, message } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { BookOpen, Download, FileSpreadsheet, PanelRight, Search, Upload, Waves } from 'lucide-react'
 import { Details, Status } from './Details'
 import { ImportDialog, ReviewDialog, RuleDialog } from './Dialogs'
-import { decision, revise, samples, type Field, type RecordRow, type Review } from './demo'
+import { createTask, openTask, review, type Field, type RecordRow, type Review, type Task } from './api'
 import { download, exportCsv } from './csv'
 import './style.css'
 
 const filters = ['全部字段', '待确认', '待复核', '已匹配', '已复核'] as const
 type Filter = typeof filters[number]
 type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export'
-const initialRows = (fields: Field[]): RecordRow[] => fields.map(f => ({...f, history: []}))
 
-function Workbench() {
-  const [rows, setRows] = useState(() => initialRows(samples))
-  const [filename, setFilename] = useState('')
+// 首次加载共享一次请求，避免 StrictMode 重复创建样例任务。
+const opening = openTask()
+
+function App() {
+  const [initial, setInitial] = useState<Task>()
+  const [error, setError] = useState('')
+  useEffect(() => {
+    opening.then(task => {
+      history.replaceState(null, '', `?task=${task.id}`)
+      setInitial(task)
+    }).catch(e => setError(e.message))
+  }, [])
+  if (error) return <div className="empty" role="alert">任务加载失败：{error}<Button href="/">打开最新任务</Button></div>
+  return initial ? <Workbench initial={initial}/> : <div className="empty">正在载入任务…</div>
+}
+
+function Workbench({ initial }: {initial: Task}) {
+  const [task, setTask] = useState(initial)
+  const { rows, name: filename, catalog: {rules} } = task
+  const [busy, setBusy] = useState(false)
   const [filter, setFilter] = useState<Filter>('全部字段')
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState(rows[0].id)
@@ -26,15 +42,15 @@ function Workbench() {
   const list = useRef<HTMLDivElement>(null)
   const query = search.trim().toLowerCase()
   function matches(row: RecordRow) {
-    const { term, result } = decision(row)
+    const { term, result } = row
     return [`${row.table}.${row.code}`, row.note, row.tableNote, term, result?.path]
       .join(' ').toLowerCase().includes(query)
   }
   const matched = rows.filter(matches)
-  const visible = filter === '全部字段' ? matched : matched.filter(r => decision(r).status === filter)
+  const visible = filter === '全部字段' ? matched : matched.filter(r => r.status === filter)
   const position = Math.max(0, visible.findIndex(r => r.id === selected))
   const active = visible[position]
-  const close = () => setDialog(undefined)
+  const close = () => { if (!busy) setDialog(undefined) }
 
   function focusRow(id: number) {
     requestAnimationFrame(() => {
@@ -58,24 +74,35 @@ function Workbench() {
     list.current?.scrollTo(0, 0)
   }
 
-  function load(fields: Field[], name: string) {
-    setRows(initialRows(fields))
-    setFilename(name)
+  async function submit(action: () => Promise<void>) {
+    setBusy(true)
+    try {
+      await action()
+      setDialog(undefined)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '请求失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function load(fields: Field[], name: string) {
+    const created = await createTask(fields, name)
+    history.replaceState(null, '', `?task=${created.id}`)
+    setTask(created)
     setSelected(fields[0].id)
     resetView()
     setShowDetail(false)
-    close()
     toast.success(`已载入 ${fields.length} 个字段`)
   }
 
-  function save(change: Review) {
-    const updated = revise(active, change)
-    setRows(rows.map(r => r.id === active.id ? updated : r))
+  async function save(change: Review) {
+    const updated = await review(task.id, active.id, change)
+    setTask({...task, rows: rows.map(r => r.id === active.id ? updated : r)})
     setSelected(active.id)
-    if (filter !== '全部字段' && decision(updated).status !== filter) setFilter('全部字段')
+    if (filter !== '全部字段' && updated.status !== filter) setFilter('全部字段')
     if (!matches(updated)) setSearch('')
-    close()
-    toast.success(change.choice ? '已保存复核结论' : '术语已更新，分类分级已重新判定')
+    toast.success(change.choice != null ? '已保存复核结论' : '术语已更新，分类分级已重新判定')
     requestAnimationFrame(() => {
       document.querySelector('.detail-body')?.scrollTo(0, 0)
       document.getElementById(`row-${active.id}`)?.scrollIntoView({block: 'nearest'})
@@ -102,7 +129,7 @@ function Workbench() {
         <div className="tools">
           <div className="filters">{filters.map(name => <button type="button" key={name} aria-pressed={name === filter}
             onClick={() => {setFilter(name); setSelected(-1); list.current?.scrollTo(0, 0)}}>{name}
-            <span>{name === '全部字段' ? matched.length : matched.filter(r => decision(r).status === name).length}</span>
+            <span>{name === '全部字段' ? matched.length : matched.filter(r => r.status === name).length}</span>
           </button>)}</div>
           <Input placeholder="搜索表名、字段或术语" aria-label="搜索字段" prefix={<Search size={15}/>} allowClear
             value={search} onChange={e => {setSearch(e.target.value); setSelected(-1); list.current?.scrollTo(0, 0)}}/>
@@ -111,7 +138,7 @@ function Workbench() {
           <table className="records" aria-label="字段清单">
             <thead><tr><th>来源字段</th><th>业务术语</th><th>分类路径</th><th>级别</th><th>状态</th></tr></thead>
             <tbody>{visible.map((row, i) => {
-              const {term, result, status} = decision(row)
+              const {term, result, status} = row
               return <tr key={row.id} aria-selected={row === active} onClick={() => select(row.id)}>
                 <td><button id={`row-${row.id}`} className="field-key" onKeyDown={e => {
                   if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return
@@ -128,7 +155,7 @@ function Workbench() {
           </table>
           {!active && <div className="empty">没有符合条件的字段<Button type="link" onClick={resetView}>清除筛选</Button></div>}
         </div>
-        <div className="summary">共 {visible.length} 条<span>演示映射 · 仅本次会话</span>
+        <div className="summary">共 {visible.length} 条<span>任务 #{task.id} · 本机已保存</span>
           {active && <Tooltip title="查看当前字段"><Button type="text" size="small" aria-label="查看当前字段" icon={<PanelRight size={15}/>} onClick={() => select(active.id)}/></Tooltip>}
         </div>
       </div>
@@ -137,12 +164,13 @@ function Workbench() {
         review={edit => setDialog(edit ? 'edit' : 'review')}/>
         : <aside className="details empty">未选择字段</aside>}
     </main>
-    {dialog === 'import' && <ImportDialog close={close} load={load}/>}
-    {dialog === 'terms' && <RuleDialog close={close}/>}
-    {active && (dialog === 'edit' || dialog === 'review') && <ReviewDialog row={active} close={close} edit={dialog === 'edit'} save={save}/>}
-    <Modal title="导出结果" open={dialog === 'export'} onCancel={close} cancelText="取消" okText="导出全部"
+    {dialog === 'import' && <ImportDialog busy={busy} close={close} load={(fields, name) => submit(() => load(fields, name))}/>}
+    {dialog === 'terms' && <RuleDialog rules={rules} close={close}/>}
+    {active && (dialog === 'edit' || dialog === 'review') && <ReviewDialog rules={rules} busy={busy} row={active} close={close} edit={dialog === 'edit'} save={change => submit(() => save(change))}/>}
+    <Modal title="导出结果" open={dialog === 'export'} onCancel={close} cancelText="取消" okText="导出全部 CSV"
       onOk={() => {download('演示核对结果.csv', exportCsv(rows)); close()}}>
-      <p>全部 {rows.length} 个字段 · UTF-8 CSV · 演示结果</p>
+      <p>全部 {rows.length} 个字段 · 本地目录 {task.catalog.version}</p>
+      <Button href={`/api/tasks/${task.id}/export`} icon={<Download size={15}/>} onClick={close}>下载全部 XLSX</Button>
       {rows.length !== visible.length && <Button disabled={!visible.length} onClick={() => {
         download('筛选结果.csv', exportCsv(visible)); close()
       }}>仅导出当前筛选的 {visible.length} 条</Button>}
@@ -153,6 +181,6 @@ function Workbench() {
 createRoot(document.getElementById('root')!).render(<StrictMode>
   <ConfigProvider locale={zhCN} theme={{token: { colorPrimary: '#08796e', borderRadius: 6, controlHeight: 35,
     fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif' }}}>
-    <Workbench/>
+    <App/>
   </ConfigProvider>
 </StrictMode>)

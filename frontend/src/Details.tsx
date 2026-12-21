@@ -1,9 +1,9 @@
 import { Button, Tooltip } from 'antd'
 import { ArrowLeft, CheckCheck, ChevronDown, ChevronUp, FileText, History, PencilLine, ScanText, ShieldCheck } from 'lucide-react'
-import { decision, originalTerm, type RecordRow } from './demo'
+import type { RecordRow } from './api'
 
 export function Status({ row }: { row: RecordRow }) {
-  const { status } = decision(row)
+  const { status } = row
   return <span className="status" data-status={status}>{status}</span>
 }
 
@@ -17,11 +17,7 @@ type Props = {
 }
 
 export function Details({ row, position, total, move, back, review }: Props) {
-  const { term, candidates, status, result } = decision(row)
-  const original = originalTerm(row)
-  const sediment = row.table === 'ST_SED_R' && row.code === 'S'
-  const changed = row.history.length > 0 && original !== term
-  const source = changed ? '人工修正' : sediment ? 'SL 323—2011 · 第 6.12 节 · 表 53' : '演示字段对照表'
+  const { term, candidates, status, result, original, termSource: source } = row
   return <aside aria-label="字段详情" className="details">
     <div className="detail-bar">
       <button type="button" className="back" aria-label="返回清单" onClick={back}><ArrowLeft size={18}/></button>
@@ -38,7 +34,7 @@ export function Details({ row, position, total, move, back, review }: Props) {
       <section>
         <h4><ScanText size={17}/>业务术语<Button type="link" size="small" onClick={() => review(true)} icon={<PencilLine size={14}/>}>{term ? '修正' : '补充'}</Button></h4>
         <strong>{term || '未能确认业务术语'}</strong>
-        {term ? <p className="source"><FileText size={14}/>{source}</p> : <p className="muted">当前表与字段组合在演示对照表中没有对应术语。</p>}
+        <p className="source"><FileText size={14}/>{source}</p>
       </section>
       <section>
         <h4><ShieldCheck size={17}/>分类与分级</h4>

@@ -47,3 +47,14 @@ jobs:
       - run: pnpm lint
       - run: pnpm test
       - run: pnpm build
+      - name: 启动本地应用
+        working-directory: .
+        run: docker compose up --build --wait
+      - name: 验证 API 契约与生成类型同步
+        run: pnpm exec openapi-typescript http://127.0.0.1:8080/openapi.json -o src/schema.d.ts --check
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm e2e
+      - name: 停止测试应用
+        if: always()
+        working-directory: .
+        run: docker compose down

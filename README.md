@@ -2,20 +2,37 @@
 
 水利数据自动分类分级演示系统。先用表及字段元数据识别业务术语，再给出业务分类和安全级别建议，保留证据供人工复核。
 
-## M0 工作台原型
+## 本机运行
 
-使用 Node.js 24 和 pnpm 11.15.1，在仓库根目录运行：
+在仓库根目录执行 `docker compose up -d --build --wait`，访问 http://127.0.0.1:8080/ 。若端口占用，将 `TW_PORT=18080` 放在命令前，并访问对应端口。首次构建需要网络。`docker compose down` 停止应用并保留数据库卷。
+
+初次打开自动创建 12 条样例。根地址恢复最近一个任务；带 `?task=编号` 的链接打开指定任务。每次导入新建任务，复核记录保存在 SQLite，刷新后仍可查看。
+
+**判定范围**：当前后端使用 `local-v1` 小型目录，含标准参考、少量规则候选及明确标注的合成规则。未接入完整标准库及外部模型，结果不用于正式定级。
+
+支持 UTF-8 CSV（1 MB）和 XLS、XLSX（5 MB，第一张工作表，表头在第一或第二行），每次最多 2,000 条记录。四列为表名、表描述、字段名、字段描述，描述值可空。Excel 发送到本机 API 预览，CSV 在浏览器预览，均只用这四列和来源行号创建任务。请只导入获准使用的材料。全量结果可导出 XLSX 或 CSV，筛选结果可导出 CSV。
+
+## 开发与测试
+
+使用 Python 3.13、uv、Node.js 24 和 pnpm 11.15.1。以下两个终端均从仓库根目录启动：
 
 ```sh
+# 终端一：数据库默认在 .local/tasks.sqlite3，与 Compose 的数据库卷相互独立
+uv sync --locked
+uv run --locked uvicorn backend.app.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir backend
+```
+
+```sh
+# 终端二：前端开发服务器转发 /api 到 8000 端口
 pnpm --dir frontend install --frozen-lockfile
 pnpm --dir frontend dev --host 127.0.0.1
 ```
 
-打开终端显示的本地地址。首屏载入 12 个演示字段。选择“灌区名称”查看不同级别的候选，输入复核依据并确认。再将术语改为未收录的名称，检查旧级别是否清空、复核历史是否保留。
-
-本原型使用固定演示映射，不是完整判定服务。支持 UTF-8 CSV（最多 1 MB、2,000 行），表头为表名、表描述、字段名、字段描述，可下载模板。其他列不参与判断。文件不上传；刷新或重新导入会清空当前修改，请先导出 CSV。Excel、持久化和模型集成见路线图。
+API 文档在 http://127.0.0.1:8000/docs 。后端接口改变时运行 `pnpm --dir frontend exec openapi-typescript http://127.0.0.1:8000/openapi.json -o src/schema.d.ts` 并检查生成差异，禁止手改生成文件。
 
 本地检查：`pnpm --dir frontend lint`、`pnpm --dir frontend test`、`pnpm --dir frontend build`。构建包含 TypeScript 严格类型检查。
+
+使用本机 Chrome 执行 `pnpm --dir frontend e2e`，默认连接 8080 端口，可通过 `TW_BASE_URL` 指定独立测试实例。测试会新建合成任务，避免指向日常数据库。CI 启动隔离的 Compose 服务并验证契约、复核持久化和下载。
 
 ## 开发入口
 

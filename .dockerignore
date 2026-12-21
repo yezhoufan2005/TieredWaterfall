@@ -1,0 +1,11 @@
+**
+!pyproject.toml
+!uv.lock
+!backend/**/*.py
+!frontend/src/**
+!frontend/public/**
+!frontend/package.json
+!frontend/pnpm-*.yaml
+!frontend/index.html
+!frontend/tsconfig.json
+!frontend/vite.config.ts
