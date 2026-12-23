@@ -1,4 +1,4 @@
-"""从本地授权的标准和业务术语工作簿构建目录，不读取人工或历史答案。"""
+"""从本地授权的标准和业务术语工作簿构建目录，不读取人工或历史答案"""
 
 import hashlib
 import json
@@ -68,7 +68,7 @@ def main() -> None:
     }
     if counts != {"rows": 4351, "terms": 2344, "ambiguous": 647, "multi_grade": 229}:
         raise ValueError(f"当前规则库与已核验基线不符：{counts}")
-    # 仅附加逐项核验过的最低参考，不能用合成映射填补真实规则空白。
+    # 仅附加逐项核验过的最低参考，不能用合成映射填补真实规则空白
     for term, candidates in REFERENCES.rules.items():
         rules.setdefault(term_key(term), candidates)
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (pdf, excel)}

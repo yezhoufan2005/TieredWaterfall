@@ -13,7 +13,7 @@ const filters = ['全部字段', '待确认', '待复核', '已匹配', '已复�
 type Filter = typeof filters[number]
 type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export'
 
-// 首次加载共享一次请求，避免 StrictMode 重复创建样例任务。
+// 首次加载共享一次请求，避免 StrictMode 重复创建样例任务
 const opening = openTask()
 
 function App() {

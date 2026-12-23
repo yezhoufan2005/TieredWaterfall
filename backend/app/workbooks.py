@@ -1,4 +1,4 @@
-"""只提取表结构；预览和导出均不保存上传文件。"""
+"""只提取表结构，预览和导出均不保存上传文件"""
 
 from collections.abc import Iterator, Sequence
 from io import BytesIO
@@ -122,7 +122,7 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
             ]
         )
     for column in sheet.columns:
-        # 以等号开头的元数据也必须作为文本导出。
+        # 以等号开头的元数据也必须作为文本导出
         for cell in column:
             if isinstance(cell.value, str):
                 cell.data_type = "s"

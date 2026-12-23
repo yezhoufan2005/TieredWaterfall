@@ -80,17 +80,17 @@ export function ReviewDialog({ row, edit, save, close, busy, rules }: Closable &
       <label htmlFor="term">业务术语</label>
       <input className="term-input" id="term" list="terms" value={term} onChange={e => setTerm(e.target.value)} maxLength={150}/>
       <datalist id="terms">{Object.keys(rules).map(t => <option key={t} value={t}/>)}</datalist>
-      <p className="muted">保存后旧分类和级别失效，历史记录保留。</p>
+      <p className="muted">保存后旧分类和级别失效，历史记录保留</p>
     </> : <>
       <strong>{term}</strong>
-      {row.relatedTerm && <p className="notice">仅字段名「{row.relatedTerm}」相同，尚未确认适用范围。</p>}
+      {row.relatedTerm && <p className="notice">仅字段名「{row.relatedTerm}」相同，尚未确认适用范围</p>}
       <div className="preview">
         {current.candidates.map((option, i) => <label key={`${option.path}:${option.grade}`} className="choice">
           <input name="choice" type="radio" checked={index === i} onChange={() => setIndex(i)}/>
           <span>{option.path} · {option.grade} 级<br/><small>{option.source}</small></span>
         </label>)}
       </div>
-      {choice?.reference && <p className="notice">当前为最低参考级别，请核实适用场景后再确认。</p>}
+      {choice?.reference && <p className="notice">当前为最低参考级别，请核实适用场景后再确认</p>}
     </>}
     <label htmlFor="reason">{edit ? '修改原因' : '复核依据'}</label>
     <Input.TextArea id="reason" rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={500}/>

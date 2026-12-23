@@ -1,4 +1,4 @@
-"""按任务冻结规则快照，每行以独立版本保存复核历史。"""
+"""按任务冻结规则快照，每行以独立版本保存复核历史"""
 
 import sqlalchemy as sa
 from alembic import op

@@ -44,19 +44,19 @@ export function Details({ row, standard, position, total, move, back, review }: 
         </details>}
       </section>
       <section>
-        <h4><ShieldCheck size={17}/>分类与分级</h4>
+        <h4><ShieldCheck size={17}/>分类分级</h4>
         {result ? <>
           <strong>{result.path}</strong>
           <div className="grade-row">{status === '已复核' ? '人工确认级别' : result.reference ? '最低参考级别' : '规则级别'}<b>{result.grade} 级</b></div>
           <p className="source"><FileText size={14}/>{result.source}</p>
-          {result.reference && status !== '已复核' && <p className="notice">仅有标准参考值。实际级别还需结合数据规模、覆盖范围与使用场景核定。</p>}
+          {result.reference && status !== '已复核' && <p className="notice">仅有标准参考值。实际级别还需结合数据规模、覆盖范围与使用场景核定</p>}
         </> : candidates.length ? <>
-          <p className="notice">{row.relatedTerm ? `仅字段名「${row.relatedTerm}」相同，需核对业务对象和用途。` : '同一术语有多条规则，需核对所属业务。'}</p>
+          <p className="notice">{row.relatedTerm ? `仅字段名「${row.relatedTerm}」相同，需核对业务对象和用途` : '同一术语有多条规则，需核对所属业务'}</p>
           {candidates.map(c => <div key={`${c.path}:${c.grade}`} className="entry">
             <strong>{c.path} · {c.grade} 级</strong>
             <p>{c.source}</p>
           </div>)}
-        </> : <p className="muted">{term ? '当前目录未覆盖该术语，需补充判定依据。' : '术语未确认，已跳过分类分级。'}</p>}
+        </> : <p className="muted">{term ? '当前目录未覆盖该术语，需补充判定依据' : '术语未确认，已跳过分类分级'}</p>}
       </section>
       {row.history.length > 0 && <section>
         <h4><History size={16}/>复核记录</h4>

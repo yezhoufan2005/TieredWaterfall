@@ -88,7 +88,7 @@ class Store:
             updated = revise(
                 RecordRow.model_validate(data.payload), change, Catalog.model_validate(data.catalog)
             )
-            # 写入时再次比较版本，避免两个标签页丢失彼此的复核记录。
+            # 写入时再次比较版本，避免两个标签页丢失彼此的复核记录
             result = conn.execute(
                 records.update()
                 .where(key, records.c.version == change.version)

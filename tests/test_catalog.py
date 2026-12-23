@@ -54,7 +54,7 @@ def test_unusable_rule_stops_build(tmp_path, row):
 
 
 def synthetic_pages():
-    # 模拟续表无表头、序号跳跃及空行，不使用标准原文。
+    # 模拟续表无表头、序号跳跃及空行，不使用标准原文
     pages = {n: ("", []) for n in range(14, 103)}
     for n in range(103, 126):
         pages[n] = ("", [[["编号", "名称", "表标识" if n < 107 else "字段标识"]]])
@@ -106,8 +106,8 @@ def sample_catalog():
         source="示例页",
         dataType="N(4)",
         unit="m",
-        description="示例水位。",
-        purpose="示例。",
+        description="示例水位",
+        purpose="示例",
     )
     candidate = Candidate(path="甲 / 乙", grade=3, source="示例行")
     return Catalog(version="test-v1", fields={"ST_EX_R.Z": standard}, rules={"水位": [candidate]})
