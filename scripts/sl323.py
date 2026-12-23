@@ -67,6 +67,11 @@ def unit_text(unit: str) -> str:
     return unit.replace("m3", "m³").replace("m2", "m²")
 
 
+def comparable_unit(unit: str) -> str:
+    # 附录 B 用“万”和小写 kw，正文用 10⁴ 和 kW，记法不同不算差异
+    return re.sub(r"^万", "10⁴", unit_text(unit).strip("()")).casefold()
+
+
 def parse_standard(pages: dict) -> tuple[dict[str, StandardField], list[dict]]:
     tables = appendix(pages, range(103, 107), "表标识")
     codes = appendix(pages, range(107, 126), "字段标识")
@@ -101,10 +106,14 @@ def parse_standard(pages: dict) -> tuple[dict[str, StandardField], list[dict]]:
             issues.append(f"正文表名与附录 A 不同：{title} / {tables[table][1]}")
         previous = count = 0
         for page, row in rows:
-            idx, name, code, kind, _, unit, _ = row
+            idx, name, code, kind, nullable, unit, _ = row
             location = (
                 f"SL 323—2011 · 第 {chapter} 节 · 表 {number} · PDF 第 {page} 页 · 序号 {idx}"
             )
+            # 空值列只应为 N 或“无”。表 114 的单位落在该列，与字段定义和附录 B 一致
+            if nullable not in ("", "N", "无") and not unit:
+                unit = nullable
+                issues.append(f"{location} 计量单位位于是否允许空值列")
             if int(idx) <= previous:
                 raise ValueError(f"{location} 序号倒置或重复")
             if int(idx) != previous + 1:
@@ -125,11 +134,15 @@ def parse_standard(pages: dict) -> tuple[dict[str, StandardField], list[dict]]:
             if name != codes[code][1]:
                 issues.append(f"{location} 附录 B 同码异名：{codes[code][1]} / {name}")
             caution = ""
-            if term_key(kind) != term_key(codes[code][3]) or unit_text(unit).strip(
-                "()"
-            ) != unit_text(codes[code][4]).strip("()"):
+            index_unit = comparable_unit(codes[code][4])
+            # 附录 B 是全书索引，漏列单位不与正文矛盾，类型仍须一致
+            if term_key(kind) != term_key(codes[code][3]) or (
+                index_unit and comparable_unit(unit) != index_unit
+            ):
                 caution = "正文与附录 B 的类型或单位不同，需核对原表"
                 issues.append(f"{location} {caution}")
+            elif unit and not index_unit:
+                issues.append(f"{location} 附录 B 未列计量单位")
             fields[key] = StandardField(
                 tableName=title,
                 name=name,
