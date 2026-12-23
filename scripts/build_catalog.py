@@ -13,6 +13,8 @@ from scripts.audit_materials import LEVELS, RULE_COLUMNS, RULE_FILE, named_rows,
 from scripts.sl323 import parse_standard, read_pages
 
 SLT864_FILE = "SLT864-2026水利数据分类分级规则.pdf"
+# 正式出版的扫描件，没有文本层，用于逐项核对可搜索版
+PUBLISHED_FILE = "实时雨水情数据库表结构与标识符.pdf"
 
 
 def import_rules(path: Path) -> tuple[dict[str, list[Candidate]], dict]:
@@ -50,19 +52,45 @@ def import_rules(path: Path) -> tuple[dict[str, list[Candidate]], dict]:
     return rules, originals
 
 
-def load_references(path: Path, source: Path) -> dict:
-    """读取对照扫描原页录入的 SL/T 864 参考条目，缺失时返回空目录
-
-    条目须绑定原件哈希，防止换版后沿用旧页码和级别
-    """
+def bound_json(path: Path, source: Path, label: str) -> dict:
+    # 人工录入的核对数据须绑定原件哈希，防止换版后沿用旧页码和结论
     if not path.is_file():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
     actual = hashlib.sha256(source.read_bytes()).hexdigest() if source.is_file() else None
     if actual is None or data.get("_source_sha256") != actual:
-        raise ValueError("SL/T 864 参考数据与本机标准 PDF 的 SHA-256 不一致")
+        raise ValueError(f"{label}与本机标准 PDF 的 SHA-256 不一致")
+    return data
+
+
+def load_references(path: Path, source: Path) -> dict:
+    """读取对照扫描原页录入的 SL/T 864 参考条目，缺失时返回空目录"""
+    data = bound_json(path, source, "SL/T 864 参考数据")
     Catalog(version="check", fields={}, rules={}, **{k: v for k, v in data.items() if k[0] != "_"})
     return data
+
+
+def apply_published_review(fields: dict, tables: list[dict], review: dict) -> None:
+    """按 SL 323 发布版扫描件逐项核对的结果修订可搜索版字段
+
+    可搜索版是印刷前的 Word 转档，字段名以发布版为准。正文与附录 B 的同表差异
+    只有发布版能消解时才放行，两版印刷相同且字段说明无法判定的保留并写明原因
+    """
+    issues = {item["table"]: item["issues"] for item in tables}
+    for key, entry in review["fields"].items():
+        field = fields.get(key)
+        if field is None:
+            raise ValueError(f"发布版核对条目不在目录：{key}")
+        if "name" in entry:
+            field.name = entry["name"]
+        elif not field.caution:
+            # 类型结论只针对解析时标出的差异，差异消失说明核对数据已过期
+            raise ValueError(f"发布版核对条目没有待核差异：{key}")
+        else:
+            field.caution = entry.get("caution", "")
+        note = entry.get("note") or entry["caution"]
+        field.source += f" · 发布版核对：{note}"
+        issues[key.split(".")[0]].append(f"{key} 发布版核对：{note}")
 
 
 def save(path: Path, content: str) -> None:
@@ -76,6 +104,11 @@ def main() -> None:
     pdf = base / "02 实时雨水情数据库表结构与标识符 SL323-2011.pdf"
     excel = base / RULE_FILE
     fields, tables = parse_standard(dict(read_pages(pdf)))
+    review = bound_json(
+        Path(".local/sl323-published-review.json"), base / PUBLISHED_FILE, "SL 323 发布版核对数据"
+    )
+    if review:
+        apply_published_review(fields, tables, review)
     rules, originals = import_rules(excel)
     counts = {
         "rows": len(originals),
@@ -92,6 +125,8 @@ def main() -> None:
     reference_data = load_references(Path(".local/slt864-reference-data.json"), base / SLT864_FILE)
     if reference_data:
         hashes[SLT864_FILE] = reference_data.pop("_source_sha256")
+    if review:
+        hashes[PUBLISHED_FILE] = review["_source_sha256"]
     catalog = Catalog(version="sl323-v1", fields=fields, rules=rules, **reference_data)
     digest = hashlib.sha256((catalog.model_dump_json() + json.dumps(hashes)).encode()).hexdigest()
     catalog.version += "-" + digest[:16]

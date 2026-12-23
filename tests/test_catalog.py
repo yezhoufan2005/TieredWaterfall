@@ -18,7 +18,7 @@ from backend.app.domain import (
     StandardReference,
 )
 from scripts.audit_materials import RULE_COLUMNS
-from scripts.build_catalog import import_rules, load_references
+from scripts.build_catalog import apply_published_review, import_rules, load_references
 from scripts.diagnose_development import diagnose
 from scripts.sl323 import parse_standard
 
@@ -78,43 +78,71 @@ def synthetic_pages():
         )
         pages[i + 13] = (text, [[header, ["1", "指标1", "X1", "N(4)", "", "", ""]]])
         if i == 77:
-            # X5 的单位落在空值列，X6 的单位记法与附录 B 不同
+            # X5 的单位落在空值列，X6 的单位记法与附录 B 不同，X7 的附录条目属于表 1
             pages[91] = (
-                "3 指标2 X2 N(3)\n5 指标5 X5 N(4)\n6 指标6 X6 N(4)\n",
+                "3 指标2 X2 N(3)\n5 指标5 X5 N(4)\n6 指标6 X6 N(4)\n7 指标7 X7 N(5)\n",
                 [
                     [
                         ["3", "指标2", "X2", "N(3)", "", "m3", ""],
                         ["4", "", "", "", "", "", ""],
                         ["5", "指标5", "X5", "N(4)", "m", "", ""],
                         ["6", "指标6", "X6", "N(4)", "", "104m3", ""],
+                        ["7", "指标7", "X7", "N(5)", "", "", ""],
                     ]
                 ],
             )
         n = 91 if i == 77 else i + 13
         pages[n] = (pages[n][0] + "表结构各字段描述如下：\n指标1：定义。\n", pages[n][1])
     for i in range(1, 430):
-        pages[107][1][0].append([str(i), f"指标{i}", f"X{i}", "N(4)", "万m3" if i == 6 else ""])
+        unit = "万m3" if i == 6 else ""
+        owner = "ST_01_1" if i == 7 else "ST_01_77"
+        pages[107][1][0].append([str(i), f"指标{i}", f"X{i}", "N(4)", unit, "", owner])
     return pages
 
 
 def test_grid_continuation_and_appendix_checks():
     pages = synthetic_pages()
     fields, report = parse_standard(pages)
-    assert len(fields) == 80 and len(report) == 77
+    assert len(fields) == 81 and len(report) == 77
     assert fields["ST_77.X1"].description == "定义。"
     value = fields["ST_77.X2"]
     assert value.unit == "m³" and value.caution and "PDF 第 91 页" in value.source
     # 错列单位和附录漏列单位只记入报告，不阻断术语确认
     assert fields["ST_77.X5"].unit == "m" and not fields["ST_77.X5"].caution
     assert fields["ST_77.X6"].unit == "10⁴m³" and not fields["ST_77.X6"].caution
+    # 附录 B 条目属于其他表时只描述那张表，本表按正文
+    assert fields["ST_77.X7"].dataType == "N(5)" and not fields["ST_77.X7"].caution
     issues = report[-1]["issues"]
     assert any("空行" in issue for issue in issues)
     assert any("上一序号" in issue for issue in issues)
     assert any("空值列" in issue for issue in issues)
     assert any("附录 B 未列计量单位" in issue for issue in issues)
+    assert any("附录 B 条目属于 ST_01_1" in issue for issue in issues)
     pages[103][1][0][1][2] = "ST_UNKNOWN"
     with pytest.raises(ValueError, match="附录 A"):
         parse_standard(pages)
+
+
+def test_published_review_renames_and_settles_cautions():
+    fields, report = parse_standard(synthetic_pages())
+    review = {
+        "fields": {
+            "ST_77.X1": {"name": "新指标1", "note": "字段名按发布版"},
+            "ST_77.X2": {"caution": "类型无法确定：发布版两处相同"},
+        }
+    }
+    apply_published_review(fields, report, review)
+    assert fields["ST_77.X1"].name == "新指标1" and "发布版核对" in fields["ST_77.X1"].source
+    assert fields["ST_77.X2"].caution == "类型无法确定：发布版两处相同"
+    assert sum("发布版核对" in issue for issue in report[-1]["issues"]) == 2
+    # 发布版能消解的类型差异放行
+    apply_published_review(fields, report, {"fields": {"ST_77.X2": {"note": "发布版一致"}}})
+    assert not fields["ST_77.X2"].caution
+    # 差异已不存在或字段不在目录，说明核对数据过期
+    with pytest.raises(ValueError, match="没有待核差异"):
+        apply_published_review(fields, report, {"fields": {"ST_77.X2": {"note": "发布版一致"}}})
+    with pytest.raises(ValueError, match="不在目录"):
+        apply_published_review(fields, report, {"fields": {"ST_78.X1": {"note": "无"}}})
 
 
 def test_missing_continuation_is_not_silently_dropped():
