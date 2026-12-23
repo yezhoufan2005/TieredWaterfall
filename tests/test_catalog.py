@@ -1,3 +1,5 @@
+import hashlib
+import json
 from io import BytesIO
 
 import pytest
@@ -6,9 +8,17 @@ from openpyxl import Workbook, load_workbook
 
 from backend.app.api import create_app
 from backend.app.catalog import classify
-from backend.app.domain import Candidate, Catalog, Metadata, StandardField
+from backend.app.domain import (
+    Candidate,
+    Catalog,
+    GradeFactor,
+    ImportanceReference,
+    Metadata,
+    StandardField,
+    StandardReference,
+)
 from scripts.audit_materials import RULE_COLUMNS
-from scripts.build_catalog import import_rules
+from scripts.build_catalog import import_rules, load_references
 from scripts.sl323 import parse_standard
 
 
@@ -122,6 +132,51 @@ def test_no_fallback_during_conflict_or_full_term_match():
     assert classify(meta, catalog).result.grade == 2
     catalog.fields["ST_EX_R.Z"].caution = "类型待核对"
     assert classify(meta, catalog).status == "待确认"
+
+
+def test_local_standard_references_are_typed_and_persisted(tmp_path):
+    catalog = sample_catalog()
+    catalog.standardReferences = [
+        StandardReference(
+            id="example",
+            path="业务 / 水文 / 实时",
+            minimumGrade=2,
+            note="最低参考，不是最终级别",
+            source="SL/T 864 · 表 A.1 · PDF 第 18 页",
+        )
+    ]
+    catalog.gradeFactors = [
+        GradeFactor(
+            name="规模", description="数据量", criteria="达到参考阈值", source="附录 B · 表 B.1"
+        )
+    ]
+    catalog.importanceReferences = [
+        ImportanceReference(grade=4, scenario="经审核的合成重要性案例", source="附录 B.2")
+    ]
+    saved = Catalog.model_validate_json(catalog.model_dump_json())
+    assert saved.standardReferences[0].minimumGrade == 2
+    assert saved.gradeFactors[0].criteria == "达到参考阈值"
+    assert saved.importanceReferences[0].grade == 4
+    # 最低参考和定级要素只供核验，不能让无规则字段得到正式级别
+    meta = Metadata(id=1, table="ST_EX_R", code="Q", note="无", tableNote="无")
+    assert classify(meta, saved) == classify(meta, sample_catalog())
+
+
+def test_reference_data_must_match_source_hash(tmp_path):
+    source = tmp_path / "standard.pdf"
+    source.write_bytes(b"synthetic standard")
+    data = tmp_path / "references.json"
+    assert load_references(data, source) == {}
+    entry = {"grade": 4, "scenario": "合成情形", "source": "附录 B.2"}
+    data.write_text(json.dumps({"_source_sha256": "0" * 64, "importanceReferences": [entry]}))
+    with pytest.raises(ValueError, match="SHA-256"):
+        load_references(data, source)
+    digest = hashlib.sha256(b"synthetic standard").hexdigest()
+    data.write_text(json.dumps({"_source_sha256": digest, "importanceReferences": [entry]}))
+    assert load_references(data, source)["_source_sha256"] == digest
+    data.write_text(json.dumps({"_source_sha256": digest, "importanceReferences": [{"grade": 3}]}))
+    with pytest.raises(ValueError):
+        load_references(data, source)
 
 
 def test_loaded_catalog_review_snapshot_and_export(tmp_path):

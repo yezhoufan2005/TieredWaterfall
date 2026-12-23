@@ -41,10 +41,34 @@ class StandardField(BaseModel):
     caution: str = ""
 
 
+class StandardReference(BaseModel):
+    id: Required
+    path: Required
+    minimumGrade: Grade
+    note: Description
+    source: Required
+
+
+class GradeFactor(BaseModel):
+    name: Required
+    description: Description
+    criteria: Description
+    source: Required
+
+
+class ImportanceReference(BaseModel):
+    grade: Literal[1, 4]
+    scenario: Required
+    source: Required
+
+
 class Catalog(BaseModel):
     version: str
     rules: dict[str, list[Candidate]]
     fields: dict[str, StandardField] = Field(default_factory=dict)
+    standardReferences: list[StandardReference] = Field(default_factory=list)
+    gradeFactors: list[GradeFactor] = Field(default_factory=list)
+    importanceReferences: list[ImportanceReference] = Field(default_factory=list)
 
 
 class ReviewRequest(BaseModel):
