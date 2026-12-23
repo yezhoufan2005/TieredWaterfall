@@ -122,7 +122,8 @@ test('模型设置切换外发模式并保存，详情预览按模式列出外�
     await page.keyboard.press('Escape')
     await page.reload()
     await sent.locator('summary').click()
-    await expect(sent).toContainText('字段标识 Z')
+    // 有本地 SL 323 目录时只发标识，CI 仅有内置参考，严格模式跳过该行
+    await expect(sent).toContainText(/字段标识 Z|严格模式不外发 SL 323 未定义的字段/)
     await expect(sent).not.toContainText('合成字段描述')
   } finally {
     await request.put('/api/model/settings', { data: original })
