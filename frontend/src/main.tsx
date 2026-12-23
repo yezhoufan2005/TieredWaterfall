@@ -2,11 +2,13 @@ import { StrictMode, useRef, useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button, ConfigProvider, Input, Modal, Pagination, Tooltip, message } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import { BookOpen, Download, FileSpreadsheet, History, PanelRight, Search, Upload, Waves } from 'lucide-react'
+import { BookOpen, Download, FileSpreadsheet, History, Keyboard, PanelRight, Presentation, Search, Upload, Waves } from 'lucide-react'
 import { Details, Status } from './Details'
 import { ImportDialog, ReviewDialog, RuleDialog, TaskDialog } from './Dialogs'
 import { createTask, openTask, review, type Field, type RecordRow, type Review, type Task } from './api'
 import { download, exportCsv } from './csv'
+import { Guide, steps } from './Guide'
+import { samples } from './samples'
 import './style.css'
 
 const filters = ['全部字段', '待确认', '待复核', '已匹配', '已复核'] as const
@@ -14,9 +16,18 @@ type Filter = typeof filters[number]
 // 待复核按原因细分：参考值待核实、同名或多条规则待消歧、规则库无条目待补充依据
 const reasons = ['全部原因', '仅标准参考', '同名候选', '多条规则', '无适用规则'] as const
 type Reason = typeof reasons[number]
-type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export' | 'tasks'
+type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export' | 'tasks' | 'keys'
 // 全量 1,272 行一次渲染时切换筛选约 0.3 秒，分页后保持即时响应
 const PAGE_SIZE = 100
+const shortcuts = [
+  ['J / ↓', '下一条'], ['K / ↑', '上一条'], ['/', '搜索'], ['R', '人工复核或补充术语'],
+  ['E', '修正业务术语'], ['Esc', '窄屏时返回清单'], ['?', '快捷键说明'],
+]
+
+// 筛选、搜索、页码、选中行和演示步骤写入地址，刷新或从历史任务返回时恢复位置
+const params = new URLSearchParams(location.search)
+const pick = <T extends string>(options: readonly T[], value: string | null) =>
+  options.find(option => option === value) ?? options[0]
 
 // 首次加载共享一次请求，避免 StrictMode 重复创建样例任务
 const opening = openTask()
@@ -26,7 +37,8 @@ function App() {
   const [error, setError] = useState('')
   useEffect(() => {
     opening.then(task => {
-      history.replaceState(null, '', `?task=${task.id}`)
+      params.set('task', String(task.id))
+      history.replaceState(null, '', `?${params}`)
       setInitial(task)
     }).catch(e => setError(e.message))
   }, [])
@@ -38,11 +50,20 @@ function Workbench({ initial }: {initial: Task}) {
   const [task, setTask] = useState(initial)
   const { rows, name: filename, catalog: {rules} } = task
   const [busy, setBusy] = useState(false)
-  const [filter, setFilter] = useState<Filter>('全部字段')
-  const [reason, setReason] = useState<Reason>('全部原因')
-  const [page, setPage] = useState(1)
-  const [search, setSearch] = useState('')
-  const [selected, setSelected] = useState(rows[0].id)
+  const [filter, setFilter] = useState<Filter>(pick(filters, params.get('status')))
+  const [reason, setReason] = useState<Reason>(pick(reasons, params.get('reason')))
+  const [page, setPage] = useState(Math.max(1, Number(params.get('page')) || 1))
+  const [search, setSearch] = useState(params.get('q') ?? '')
+  const [guide, setGuide] = useState<number | null>(() => {
+    const step = params.get('guide')
+    return step && initial.catalog.version === 'demo-v1' ? Math.min(steps.length - 1, Math.max(0, Number(step) || 0)) : null
+  })
+  // 从演示链接进入且未指定行时，选中该步骤的样例行
+  const [selected, setSelected] = useState(() => {
+    const step = guide === null ? undefined : steps[guide]
+    const row = step && rows.find(r => r.table === step.table && r.code === step.code)
+    return Number(params.get('row')) || row?.id || rows[0].id
+  })
   const [showDetail, setShowDetail] = useState(false)
   const [dialog, setDialog] = useState<Dialog>()
   const [toast, context] = message.useMessage()
@@ -64,6 +85,23 @@ function Workbench({ initial }: {initial: Task}) {
   const position = index >= 0 && Math.floor(index / PAGE_SIZE) + 1 === current ? index : (current - 1) * PAGE_SIZE
   const active = visible[position]
   const close = () => { if (!busy) setDialog(undefined) }
+
+  useEffect(() => {
+    const next = new URLSearchParams({ task: String(task.id) })
+    if (filter !== '全部字段') next.set('status', filter)
+    if (filter === '待复核' && reason !== '全部原因') next.set('reason', reason)
+    if (search) next.set('q', search)
+    if (current > 1) next.set('page', String(current))
+    if (active) next.set('row', String(active.id))
+    if (guide !== null) next.set('guide', String(guide))
+    history.replaceState(null, '', `?${next}`)
+  }, [task.id, filter, reason, search, current, active, guide])
+
+  // 首次进入时把恢复的选中行滚到可见处
+  useEffect(() => {
+    document.getElementById(`row-${selected}`)?.scrollIntoView({block: 'nearest'})
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
 
   function focusRow(id: number) {
     requestAnimationFrame(() => {
@@ -113,27 +151,79 @@ function Workbench({ initial }: {initial: Task}) {
 
   async function load(fields: Field[], name: string) {
     const created = await createTask(fields, name)
-    history.replaceState(null, '', `?task=${created.id}`)
     setTask(created)
     setSelected(fields[0].id)
     resetView()
     setShowDetail(false)
+    setGuide(null)
     toast.success(`已载入 ${fields.length} 个字段`)
+    return created
+  }
+
+  // 演示步骤选中对应样例行，并清除筛选保证该行可见。不抢占焦点，便于连续点“下一步”
+  function show(step: number, source = rows) {
+    const { table, code } = steps[step]
+    const row = source.find(r => r.table === table && r.code === code)
+    resetView()
+    setGuide(step)
+    if (!row) return
+    setSelected(row.id)
+    setShowDetail(true)
+    requestAnimationFrame(() => document.getElementById(`row-${row.id}`)?.scrollIntoView({block: 'nearest'}))
+  }
+
+  async function startGuide(fresh = false) {
+    if (!fresh && task.catalog.version === 'demo-v1') return show(0)
+    setBusy(true)
+    try {
+      show(0, (await load(samples, '')).rows)
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '请求失败')
+    } finally {
+      setBusy(false)
+    }
   }
 
   async function save(change: Review) {
     const updated = await review(task.id, active.id, change)
     setTask({...task, rows: rows.map(r => r.id === active.id ? updated : r)})
-    setSelected(active.id)
-    if (filter !== '全部字段' && updated.status !== filter) setFilter('全部字段')
-    if (reason !== '全部原因' && updated.reason !== reason) setReason('全部原因')
-    if (!matches(updated)) setSearch('')
-    toast.success(change.choice != null ? '已保存复核结论' : '术语已更新，分类分级已重新判定')
+    // 保留筛选和页码。复核后不再符合当前筛选时转到原位置的下一条，便于逐条处理
+    const leaves = (filter !== '全部字段' && updated.status !== filter)
+      || (filter === '待复核' && reason !== '全部原因' && updated.reason !== reason) || !matches(updated)
+    const next = leaves ? visible[position + 1] ?? visible[position - 1] : updated
+    setSelected(next?.id ?? -1)
+    const saved = change.choice != null ? '已保存复核结论' : '术语已更新，分类分级已重新判定'
+    toast.success(leaves ? `${saved}，该字段已移出当前筛选` : saved)
     requestAnimationFrame(() => {
       document.querySelector('.detail-body')?.scrollTo(0, 0)
-      document.getElementById(`row-${active.id}`)?.scrollIntoView({block: 'nearest'})
+      if (next) focusRow(next.id)
     })
   }
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      const target = e.target as HTMLElement
+      if (dialog || e.ctrlKey || e.metaKey || e.altKey || target.closest('input, textarea, select, [contenteditable=true]')) return
+      // 行内按钮已处理方向键，这里只补充字母键，避免重复移动
+      const offset = { j: 1, k: -1 }[e.key]
+      if (offset && active) {
+        const next = visible[position + offset]
+        if (next) select(next.id)
+      } else if (e.key === '/') {
+        document.querySelector<HTMLInputElement>('[aria-label="搜索字段"]')?.focus()
+      } else if ((e.key === 'r' || e.key === 'e') && active) {
+        setDialog(e.key === 'e' || !active.candidates.length ? 'edit' : 'review')
+      } else if (e.key === 'Escape' && showDetail && window.matchMedia('(max-width: 940px)').matches) {
+        setShowDetail(false)
+        if (active) focusRow(active.id)
+      } else if (e.key === '?') {
+        setDialog('keys')
+      } else return
+      e.preventDefault()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  })
 
   return <div className="app" data-detail={showDetail && !!active}>
     {context}
@@ -148,11 +238,14 @@ function Workbench({ initial }: {initial: Task}) {
     <div className="task">
       <div className="task-label"><h1>字段核对</h1><span title={filename}><FileSpreadsheet size={16}/>{filename || '雨水情 · 合成样例'}</span></div>
       <div className="actions">
+        <Button icon={<Presentation size={15}/>} disabled={busy} onClick={() => startGuide()}>演示引导</Button>
         <Button icon={<History size={15}/>} onClick={() => setDialog('tasks')}>历史任务</Button>
         <Button icon={<Upload size={15}/>} onClick={() => setDialog('import')}>导入清单</Button>
         <Button type="primary" icon={<Download size={16}/>} onClick={() => setDialog('export')}>导出结果</Button>
       </div>
     </div>
+    {guide !== null && task.catalog.version === 'demo-v1' && <Guide step={guide} rows={rows}
+      go={show} reset={() => startGuide(true)} exit={() => setGuide(null)}/>}
     <main>
       <div className="workspace">
         <div className="tools">
@@ -192,6 +285,7 @@ function Workbench({ initial }: {initial: Task}) {
           <Pagination simple size="small" hideOnSinglePage showSizeChanger={false} current={current} pageSize={PAGE_SIZE} total={visible.length}
             onChange={next => {setPage(next); setSelected(-1); list.current?.scrollTo(0, 0)}}/>
           <span>任务 #{task.id} · 本机已保存</span>
+          <Tooltip title="快捷键（?）"><Button type="text" size="small" aria-label="快捷键" icon={<Keyboard size={15}/>} onClick={() => setDialog('keys')}/></Tooltip>
           {active && <Tooltip title="查看当前字段"><Button type="text" size="small" aria-label="查看当前字段" icon={<PanelRight size={15}/>} onClick={() => select(active.id)}/></Tooltip>}
         </div>
       </div>
@@ -201,10 +295,14 @@ function Workbench({ initial }: {initial: Task}) {
         review={edit => setDialog(edit ? 'edit' : 'review')}/>
         : <aside className="details empty">未选择字段</aside>}
     </main>
-    {dialog === 'import' && <ImportDialog busy={busy} close={close} load={(fields, name) => submit(() => load(fields, name))}/>}
+    {dialog === 'import' && <ImportDialog busy={busy} close={close} load={(fields, name) => submit(async () => { await load(fields, name) })}/>}
     {dialog === 'terms' && <RuleDialog catalog={task.catalog} close={close}/>}
     {dialog === 'tasks' && <TaskDialog current={task.id} close={close}/>}
     {active && (dialog === 'edit' || dialog === 'review') && <ReviewDialog rules={rules} busy={busy} row={active} close={close} edit={dialog === 'edit'} save={change => submit(() => save(change))}/>}
+    <Modal title="快捷键" open={dialog === 'keys'} onCancel={close} footer={null} width={420}>
+      <p className="muted">在清单或详情中使用，输入框内不生效</p>
+      <dl className="keys">{shortcuts.map(([key, action]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{action}</dd></div>)}</dl>
+    </Modal>
     <Modal title="导出结果" open={dialog === 'export'} onCancel={close} cancelText="取消" okText="导出全部 CSV"
       onOk={() => {download('字段核对结果.csv', exportCsv(rows, task.catalog.version)); close()}}>
       <p>全部 {rows.length} 个字段 · 本地目录 {task.catalog.version}</p>

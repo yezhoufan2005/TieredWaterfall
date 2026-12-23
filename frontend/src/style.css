@@ -44,6 +44,17 @@ main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1
 .filters button[aria-pressed=true] { box-shadow: inset 0 -2px var(--brand); font-weight: 600; }
 .filters span { margin-left: 5px; font: 12px/1.6 ui-monospace, monospace; }
 .tools .ant-input-affix-wrapper { width: 206px; color: var(--muted); font-size: 13px; }
+.guide { flex: none; margin: 0 var(--gutter) 14px; padding: 10px 16px; border: 1px solid #9fd3ca; border-left: 4px solid var(--brand); border-radius: 8px; background: var(--wash); }
+.guide-head, .guide-actions { display: flex; align-items: center; gap: 8px; }
+.guide-head { flex-wrap: wrap; }
+.guide-actions { margin-left: auto; }
+.guide-head small { font-variant-numeric: tabular-nums; }
+.guide-badge { font-size: 12px; font-weight: 600; color: white; background: var(--brand); border-radius: 4px; padding: 1px 8px; }
+.guide h2 { font-size: 15px; margin-left: 4px; }
+.guide p { margin-top: 6px; font-size: 13px; line-height: 1.6; max-width: 1080px; }
+.keys { grid-template-columns: 1fr; }
+.keys div { display: grid; grid-template-columns: 96px 1fr; align-items: center; }
+kbd { font: 12px ui-monospace, monospace; padding: 1px 6px; border: 1px solid #cdd7dc; border-bottom-width: 2px; border-radius: 4px; background: #f7f9fb; color: var(--ink); }
 .reasons { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 18px; border-bottom: 1px solid var(--line); background: #fbfcfd; }
 .reasons button { padding: 2px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 12px; color: var(--muted); white-space: nowrap; }
 .reasons button:hover { color: var(--brand); }
@@ -155,8 +166,9 @@ section strong { font-weight: 500; }
   h1 { font-size: 18px; }
   .task-label span, .actions .ant-btn { font-size: 12px; }
   .task-label span { max-width: 100%; overflow: auto; white-space: nowrap; }
-  .actions { width: 100%; }
-  .actions button { flex: 1; }
+  .actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .guide { margin-inline: 12px; }
+  .guide-actions { margin-left: 0; flex-wrap: wrap; }
   main { margin: 0; border-radius: 0; border: none; border-top: 1px solid var(--line); }
   .filters { overflow-x: auto; gap: 15px; font-size: 13px; }
   .records th:first-child { width: 34%; }
