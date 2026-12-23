@@ -12,6 +12,8 @@ from backend.app.domain import Candidate, Catalog, term_key
 from scripts.audit_materials import LEVELS, RULE_COLUMNS, RULE_FILE, named_rows, xlsx_rows
 from scripts.sl323 import parse_standard, read_pages
 
+SLT864_FILE = "SLT864-2026水利数据分类分级规则.pdf"
+
 
 def import_rules(path: Path) -> tuple[dict[str, list[Candidate]], dict]:
     grouped = defaultdict(lambda: defaultdict(list))
@@ -48,6 +50,21 @@ def import_rules(path: Path) -> tuple[dict[str, list[Candidate]], dict]:
     return rules, originals
 
 
+def load_references(path: Path, source: Path) -> dict:
+    """读取对照扫描原页录入的 SL/T 864 参考条目，缺失时返回空目录
+
+    条目须绑定原件哈希，防止换版后沿用旧页码和级别
+    """
+    if not path.is_file():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    actual = hashlib.sha256(source.read_bytes()).hexdigest() if source.is_file() else None
+    if actual is None or data.get("_source_sha256") != actual:
+        raise ValueError("SL/T 864 参考数据与本机标准 PDF 的 SHA-256 不一致")
+    Catalog(version="check", fields={}, rules={}, **{k: v for k, v in data.items() if k[0] != "_"})
+    return data
+
+
 def save(path: Path, content: str) -> None:
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
         tmp.write(content)
@@ -72,7 +89,10 @@ def main() -> None:
     for term, candidates in REFERENCES.rules.items():
         rules.setdefault(term_key(term), candidates)
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (pdf, excel)}
-    catalog = Catalog(version="sl323-v1", fields=fields, rules=rules)
+    reference_data = load_references(Path(".local/slt864-reference-data.json"), base / SLT864_FILE)
+    if reference_data:
+        hashes[SLT864_FILE] = reference_data.pop("_source_sha256")
+    catalog = Catalog(version="sl323-v1", fields=fields, rules=rules, **reference_data)
     digest = hashlib.sha256((catalog.model_dump_json() + json.dumps(hashes)).encode()).hexdigest()
     catalog.version += "-" + digest[:16]
     report = {
@@ -81,6 +101,9 @@ def main() -> None:
         "tables": tables,
         "counts": counts,
         "rules": originals,
+        "standardReferences": [item.model_dump() for item in catalog.standardReferences],
+        "gradeFactors": [item.model_dump() for item in catalog.gradeFactors],
+        "importanceReferences": [item.model_dump() for item in catalog.importanceReferences],
     }
     output = Path(".local")
     output.mkdir(exist_ok=True)

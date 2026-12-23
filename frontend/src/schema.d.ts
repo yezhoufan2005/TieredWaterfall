@@ -161,11 +161,40 @@ export interface components {
             fields?: {
                 [key: string]: components["schemas"]["StandardField"];
             };
+            /** Standardreferences */
+            standardReferences?: components["schemas"]["StandardReference"][];
+            /** Gradefactors */
+            gradeFactors?: components["schemas"]["GradeFactor"][];
+            /** Importancereferences */
+            importanceReferences?: components["schemas"]["ImportanceReference"][];
+        };
+        /** GradeFactor */
+        GradeFactor: {
+            /** Name */
+            name: string;
+            /** Description */
+            description: string;
+            /** Criteria */
+            criteria: string;
+            /** Source */
+            source: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** ImportanceReference */
+        ImportanceReference: {
+            /**
+             * Grade
+             * @enum {integer}
+             */
+            grade: 1 | 4;
+            /** Scenario */
+            scenario: string;
+            /** Source */
+            source: string;
         };
         /** Metadata */
         Metadata: {
@@ -268,6 +297,19 @@ export interface components {
              * @default
              */
             caution: string;
+        };
+        /** StandardReference */
+        StandardReference: {
+            /** Id */
+            id: string;
+            /** Path */
+            path: string;
+            /** Minimumgrade */
+            minimumGrade: number;
+            /** Note */
+            note: string;
+            /** Source */
+            source: string;
         };
         /** Task */
         Task: {

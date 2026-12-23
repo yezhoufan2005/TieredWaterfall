@@ -102,12 +102,26 @@ export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalo
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
   const fields = view === '标准字段'
-  const headers = fields ? ['表名与字段', '标准术语', '类型与单位', '定义与出处'] : ['术语检索键', '分类路径', '级别', '来源']
+  const references = view === '标准参考'
+  const headers = fields
+    ? ['表名与字段', '标准术语', '类型与单位', '定义与出处']
+    : references
+      ? ['参考路径或要素', '类型', '最低参考或核验条件', '标准出处']
+      : ['术语检索键', '分类路径', '级别', '来源']
   const entries = fields
     ? Object.entries(catalog.fields ?? {}).map(([key, f]) => [key, `${f.tableName}-${f.name}`,
         [f.dataType, f.unit].join(' '), [f.description, f.source, f.caution].filter(Boolean).join(' · ')])
-    : Object.entries(catalog.rules).flatMap(([term, options]) => options.map(c =>
-        [term, c.path, `${c.reference ? '最低参考 ' : ''}${c.grade} 级`, c.source]))
+    : references
+      ? [
+          ...(catalog.standardReferences ?? []).map(item =>
+            [item.path, '附录 A · 最低参考', `${item.minimumGrade} 级 · ${item.note}`, item.source]),
+          ...(catalog.gradeFactors ?? []).map(item =>
+            [`定级要素 · ${item.name}`, '附录 B · 参考因素', `${item.description}；${item.criteria}`, item.source]),
+          ...(catalog.importanceReferences ?? []).map(item =>
+            [`${item.grade} 级参考条件`, '附录 B · 重要性', item.scenario, item.source]),
+        ]
+      : Object.entries(catalog.rules).flatMap(([term, options]) => options.map(c =>
+          [term, c.path, `${c.reference ? '最低参考 ' : ''}${c.grade} 级`, c.source]))
   const normalize = (text: string) => text.normalize('NFKC').replace(/\s/g, '').replace(/[—–]/g, '-').toUpperCase()
   const search = normalize(query)
   const matches = search ? entries.filter(row => row.some(cell => normalize(cell).includes(search))) : entries
@@ -115,17 +129,18 @@ export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalo
   return <Modal open title="标准与规则" onCancel={close} width={860} footer={null}>
     <p className="muted">任务目录 · {catalog.version}</p>
     <div className="catalog-tools">
-      <Segmented options={['规则候选', '标准字段']} value={view}
+      <Segmented options={['规则候选', '标准字段', '标准参考']} value={view}
         onChange={value => {setView(value); setQuery(''); setPage(1)}}/>
-      <Input aria-label="检索目录" placeholder={fields ? '表名、字段或定义' : '术语、分类或来源'} prefix={<Search size={15}/>}
+      <Input aria-label="检索目录" placeholder={fields ? '表名、字段或定义' : references ? '路径、要素、级别或条件' : '术语、分类或来源'} prefix={<Search size={15}/>}
         value={query} allowClear onChange={e => {setQuery(e.target.value); setPage(1)}}/>
     </div>
+    {references && <p className="notice">附录 A 为最低参考，不是字段最终定级。附录 B 要素和重要性条件供核验，不能仅凭名称自动认定</p>}
     <div className="preview" key={`${view}-${page}-${query}`}>
       <table aria-label={view}><thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
         <tbody>{matches.slice((page - 1) * size, page * size).map(row =>
           <tr key={row.join('|')}>{row.map((v, i) => <td key={headers[i]}>{v}</td>)}</tr>)}</tbody>
       </table>
-      {!matches.length && <p className="empty">{entries.length ? '没有匹配条目' : '当前任务未加载标准字段库'}</p>}
+      {!matches.length && <p className="empty">{entries.length ? '没有匹配条目' : references ? '当前任务没有加载经过校对的 SL/T 864 参考项' : '当前任务未加载对应目录'}</p>}
     </div>
     <div className="catalog-tools"><small>共 {matches.length} 条</small>
       <Pagination simple hideOnSinglePage pageSize={size} current={page} total={matches.length} onChange={setPage}/>
