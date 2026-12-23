@@ -171,6 +171,10 @@ export interface components {
             tableReferences?: {
                 [key: string]: components["schemas"]["Candidate"];
             };
+            /** Fieldindex */
+            fieldIndex?: {
+                [key: string]: string;
+            };
         };
         /** GradeFactor */
         GradeFactor: {

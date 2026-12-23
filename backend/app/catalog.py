@@ -78,6 +78,22 @@ def classify(field: Metadata, catalog: Catalog) -> RecordRow:
             field, standard.tableName, name, standard.purpose, standard.description
         ):
             term, source = "", f"{source} · 输入描述与标准未能确认一致"
+    elif "." not in field.code and (owner := catalog.fieldIndex.get(key[1])):
+        # 等价映射经用户确认：所在表未定义该标识时，按附录 B 字段索引取首次定义。
+        # 输入表不是标准表，表描述不可比，只核对字段描述
+        standard = catalog.fields[owner]
+        name = standard.name
+        term = f"{standard.tableName}-{name}"
+        source = f"等价映射 · SL 323 附录 B 字段索引 · {standard.source}"
+        if standard.caution:
+            term, source = "", f"{source} · {standard.caution}"
+        elif not descriptions_agree(
+            field.model_copy(update={"tableNote": ""}),
+            standard.tableName,
+            name,
+            description=standard.description,
+        ):
+            term, source = "", f"{source} · 输入描述与标准未能确认一致"
     elif catalog is CATALOG or catalog is REFERENCES:
         candidate = TERMS.get(key, "")
         if candidate in REFERENCES.rules:

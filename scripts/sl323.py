@@ -72,6 +72,21 @@ def comparable_unit(unit: str) -> str:
     return re.sub(r"^万", "10⁴", unit_text(unit).strip("()")).casefold()
 
 
+def index_serial(row: list) -> str:
+    # 附录 B 英文名过长时，末字母被提取到字段索引列开头，如 gST_001_0005
+    match = re.search(r"ST_\d+_\d+$", row[6])
+    if not match:
+        raise ValueError(f"附录 B 字段索引无法识别：{row[2]}")
+    return match[0]
+
+
+def field_index(pages: dict) -> dict[str, str]:
+    """附录 B 字段索引：字段标识对应首次定义它的标准字段键"""
+    serials = {row[3]: table for table, row in appendix(pages, range(103, 107), "表标识").items()}
+    codes = appendix(pages, range(107, 126), "字段标识")
+    return {code: f"{serials[index_serial(row)]}.{code}" for code, row in codes.items()}
+
+
 def parse_standard(pages: dict) -> tuple[dict[str, StandardField], list[dict]]:
     tables = appendix(pages, range(103, 107), "表标识")
     codes = appendix(pages, range(107, 126), "字段标识")
@@ -139,7 +154,7 @@ def parse_standard(pages: dict) -> tuple[dict[str, StandardField], list[dict]]:
                 index_unit and comparable_unit(unit) != index_unit
             )
             # 附录 B 每个标识只列一次，字段索引指向首次定义的表。指向其他表时只描述那张表
-            if differs and codes[code][6] != tables[table][3]:
+            if differs and index_serial(codes[code]) != tables[table][3]:
                 issues.append(f"{location} 附录 B 条目属于 {codes[code][6]}，类型或单位按本表正文")
             elif differs:
                 caution = "正文与附录 B 的类型或单位不同，需核对原表"

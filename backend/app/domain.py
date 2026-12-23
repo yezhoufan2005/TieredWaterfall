@@ -71,6 +71,8 @@ class Catalog(BaseModel):
     importanceReferences: list[ImportanceReference] = Field(default_factory=list)
     # 按表所属业务环节给出的最低参考，键为表标识。只说明表的业务环节，不核对字段本身
     tableReferences: dict[str, Candidate] = Field(default_factory=dict)
+    # SL 323 附录 B 字段索引，字段标识对应首次定义它的标准字段键
+    fieldIndex: dict[str, str] = Field(default_factory=dict)
 
 
 class ReviewRequest(BaseModel):

@@ -10,7 +10,7 @@ from tempfile import NamedTemporaryFile
 from backend.app.catalog import REFERENCES
 from backend.app.domain import Candidate, Catalog, term_key
 from scripts.audit_materials import LEVELS, RULE_COLUMNS, RULE_FILE, named_rows, xlsx_rows
-from scripts.sl323 import parse_standard, read_pages
+from scripts.sl323 import field_index, parse_standard, read_pages
 
 SLT864_FILE = "SLT864-2026水利数据分类分级规则.pdf"
 # 正式出版的扫描件，没有文本层，用于逐项核对可搜索版
@@ -144,7 +144,11 @@ def main() -> None:
     base = Path("materials")
     pdf = base / "02 实时雨水情数据库表结构与标识符 SL323-2011.pdf"
     excel = base / RULE_FILE
-    fields, tables = parse_standard(dict(read_pages(pdf)))
+    pages = dict(read_pages(pdf))
+    fields, tables = parse_standard(pages)
+    index = field_index(pages)
+    if not set(index.values()) <= set(fields):
+        raise ValueError("附录 B 字段索引指向的标准字段不在目录")
     review = bound_json(
         Path(".local/sl323-published-review.json"), base / PUBLISHED_FILE, "SL 323 发布版核对数据"
     )
@@ -170,7 +174,12 @@ def main() -> None:
         hashes[PUBLISHED_FILE] = review["_source_sha256"]
     stages = table_references(tables, reference_data.get("standardReferences", []))
     catalog = Catalog(
-        version="sl323-v1", fields=fields, rules=rules, tableReferences=stages, **reference_data
+        version="sl323-v1",
+        fields=fields,
+        rules=rules,
+        tableReferences=stages,
+        fieldIndex=index,
+        **reference_data,
     )
     digest = hashlib.sha256((catalog.model_dump_json() + json.dumps(hashes)).encode()).hexdigest()
     catalog.version += "-" + digest[:16]
