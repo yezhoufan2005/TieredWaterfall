@@ -17,9 +17,9 @@ test('导出区分最低参考级别和已核定级别，并转义公式', () =>
   const result = { grade: 2, reference: true, path: '示例路径', source: '标准' }
   const csv = exportCsv([{
     ...samples[0], note: '=1+1', term: '示例', original: '示例', termSource: '测试',
-    status: '待复核', history: [], candidates: [result], result, relatedTerm: '',
+    status: '待复核', reason: '仅标准参考', history: [], candidates: [result], result, relatedTerm: '',
   }], 'test-v1')
   expect(csv).toContain('test-v1,示例,测试,,示例路径 · 2 级 · 标准')
-  expect(csv).toContain('示例路径,2,,,待复核')
+  expect(csv).toContain('示例路径,2,,,待复核,仅标准参考,标准')
   expect(csv).toContain("'=1+1")
 })

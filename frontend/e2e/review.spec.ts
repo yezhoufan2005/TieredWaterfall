@@ -43,3 +43,25 @@ test('新任务保持来源隔离，复核持久化，术语修改使旧级别�
   expect(file.suggestedFilename()).toMatch(/\.xlsx$/)
   expect(await file.failure()).toBeNull()
 })
+
+test('大清单分页、跨页键盘移动、待复核原因筛选与历史任务', async ({ page, request }) => {
+  // 合成 150 行：表级参考 ST_RIVER_R.Z 与未知表交替，不使用真实材料
+  const fields = Array.from({ length: 150 }, (_, i) => ({
+    id: i + 2, table: i % 2 ? 'UNKNOWN_E' : 'ST_RIVER_R', code: i % 2 ? `X${i}` : 'Z', tableNote: '', note: '',
+  }))
+  const created = await request.post('/api/tasks', { data: { name: '分页回归', fields } })
+  expect(created.status()).toBe(201)
+  const { id } = await created.json()
+  await page.goto(`/?task=${id}`)
+  const rows = page.locator('table.records tbody tr')
+  await expect(rows).toHaveCount(100)
+  await rows.nth(99).locator('button').click()
+  await page.keyboard.press('ArrowDown')
+  await expect(rows).toHaveCount(50)
+  await expect(page.locator('#row-102')).toBeFocused()
+  await expect(page.getByRole('complementary', {name: '字段详情'})).toContainText('101 / 150')
+  await page.getByRole('button', { name: /^待复核/ }).click()
+  await expect(page.getByRole('group', { name: '待复核原因' })).toContainText('仅标准参考75')
+  await page.getByRole('button', { name: '历史任务' }).click()
+  await expect(page.getByRole('table', { name: '历史任务' })).toContainText(`#${id} 分页回归`)
+})

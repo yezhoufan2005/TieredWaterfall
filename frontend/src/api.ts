@@ -7,6 +7,7 @@ export type Field = Schemas['Metadata']
 export type RecordRow = Schemas['RecordRow']
 export type Review = Schemas['ReviewRequest']
 export type Task = Schemas['Task']
+export type TaskSummary = Schemas['TaskSummary']
 export type Rules = Schemas['Catalog']['rules']
 
 const api = createClient<paths>()
@@ -25,6 +26,10 @@ export async function openTask(): Promise<Task> {
   const id = new URLSearchParams(location.search).get('task')
   if (id) return unwrap(await api.GET('/api/tasks/{task_id}', { params: { path: { task_id: Number(id) } } }))
   return unwrap(await api.GET('/api/tasks/latest')) ?? createTask(samples, '')
+}
+
+export async function listTasks(): Promise<TaskSummary[]> {
+  return unwrap(await api.GET('/api/tasks', { params: { query: { limit: 30 } } }))
 }
 
 export async function review(task_id: number, row_id: number, body: Review): Promise<RecordRow> {

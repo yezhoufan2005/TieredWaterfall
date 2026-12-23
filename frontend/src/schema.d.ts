@@ -45,7 +45,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** List Tasks */
+        get: operations["list_tasks_api_tasks_get"];
         put?: never;
         /** Create Task */
         post: operations["create_task_api_tasks_post"];
@@ -259,6 +260,11 @@ export interface components {
             status: "待确认" | "待复核" | "已匹配" | "已复核";
             /** History */
             history: components["schemas"]["Review"][];
+            /**
+             * Reason
+             * @enum {string}
+             */
+            readonly reason: "" | "仅标准参考" | "同名候选" | "多条规则" | "无适用规则";
         };
         /** Review */
         Review: {
@@ -341,6 +347,23 @@ export interface components {
              */
             demo: boolean;
         };
+        /** TaskSummary */
+        TaskSummary: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Catalogversion */
+            catalogVersion: string;
+            /** Createdat */
+            createdAt: string | null;
+            /** Rows */
+            rows: number;
+            /** Statuses */
+            statuses: {
+                [key: string]: number;
+            };
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -405,6 +428,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Preview"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_tasks_api_tasks_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskSummary"][];
                 };
             };
             /** @description Validation Error */
