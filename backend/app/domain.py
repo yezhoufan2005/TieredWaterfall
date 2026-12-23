@@ -69,6 +69,8 @@ class Catalog(BaseModel):
     standardReferences: list[StandardReference] = Field(default_factory=list)
     gradeFactors: list[GradeFactor] = Field(default_factory=list)
     importanceReferences: list[ImportanceReference] = Field(default_factory=list)
+    # 按表所属业务环节给出的最低参考，键为表标识。只说明表的业务环节，不核对字段本身
+    tableReferences: dict[str, Candidate] = Field(default_factory=dict)
 
 
 class ReviewRequest(BaseModel):
@@ -118,10 +120,15 @@ def decide(
     candidates = catalog.rules.get(term_key(term), []) if term else []
     related = ""
     # 仅使用标准字段名召回，不从任意术语截取后缀。同名不证明业务对象相同
-    if term and not candidates and field_name:
-        candidates = catalog.rules.get(term_key(field_name), [])
-        if candidates:
-            related = field_name
+    if term and not candidates:
+        if field_name:
+            candidates = catalog.rules.get(term_key(field_name), [])
+            if candidates:
+                related = field_name
+        # 规则库无完整术语时才附上表级参考，与同名候选并列由人工选择
+        stage = catalog.tableReferences.get(field.table.upper())
+        if stage:
+            candidates = [*candidates, stage]
     # 更改术语后只考虑新一轮的选择，不沿用上次复核的结论
     selected = last.choice if last else None
     result = selected or (candidates[0] if len(candidates) == 1 and not related else None)

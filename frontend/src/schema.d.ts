@@ -167,6 +167,10 @@ export interface components {
             gradeFactors?: components["schemas"]["GradeFactor"][];
             /** Importancereferences */
             importanceReferences?: components["schemas"]["ImportanceReference"][];
+            /** Tablereferences */
+            tableReferences?: {
+                [key: string]: components["schemas"]["Candidate"];
+            };
         };
         /** GradeFactor */
         GradeFactor: {

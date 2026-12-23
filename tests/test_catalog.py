@@ -18,7 +18,13 @@ from backend.app.domain import (
     StandardReference,
 )
 from scripts.audit_materials import RULE_COLUMNS
-from scripts.build_catalog import apply_published_review, import_rules, load_references
+from scripts.build_catalog import (
+    HYDROLOGY_TABLES,
+    apply_published_review,
+    import_rules,
+    load_references,
+    table_references,
+)
 from scripts.diagnose_development import diagnose
 from scripts.sl323 import parse_standard
 
@@ -203,6 +209,43 @@ def test_local_standard_references_are_typed_and_persisted(tmp_path):
     # 最低参考和定级要素只供核验，不能让无规则字段得到正式级别
     meta = Metadata(id=1, table="ST_EX_R", code="Q", note="无", tableNote="无")
     assert classify(meta, saved) == classify(meta, sample_catalog())
+
+
+def test_table_reference_is_reviewable_and_never_overrides_rules():
+    catalog = sample_catalog()
+    stage = Candidate(path="业务 / 水文 / 实时", grade=2, source="表级参考", reference=True)
+    catalog.tableReferences = {"ST_EX_R": stage}
+    catalog.fields["ST_EX_R.H"] = catalog.fields["ST_EX_R.Z"].model_copy(update={"name": "水深"})
+    # 规则库无条目时只给最低参考，仍待复核
+    meta = Metadata(id=1, table="st_ex_r", code="h", note="", tableNote="")
+    row = classify(meta, catalog)
+    assert row.result == stage and row.status == "待复核"
+    # 同名候选与表级参考并列，均需人工选择
+    row = classify(meta.model_copy(update={"code": "z"}), catalog)
+    assert row.candidates[-1] == stage and row.result is None and row.relatedTerm == "水位"
+    catalog.rules["示例表-水位"] = [Candidate(path="丙", grade=3, source="示例")]
+    row = classify(meta.model_copy(update={"code": "z"}), catalog)
+    assert row.status == "已匹配" and stage not in row.candidates
+
+
+def test_table_references_follow_standard_chapters():
+    key = "SLT864-2026-A1-WATER-HYDROLOGY-FORECAST"
+    chapter, _, names = HYDROLOGY_TABLES[key]
+    tables = [{"table": name, "chapter": f"{chapter}.1"} for name in names]
+    entry = {
+        "id": key,
+        "path": "业务 / 水文 / 预报",
+        "minimumGrade": 3,
+        "note": "",
+        "source": "A.1",
+    }
+    stages = table_references(tables, [entry])
+    assert set(stages) == names and all(c.reference and c.grade == 3 for c in stages.values())
+    # 未录入参考条目时不生成，表所在章节变化时停止构建
+    assert table_references(tables, []) == {}
+    tables[0]["chapter"] = "8.1"
+    with pytest.raises(ValueError, match="业务环节"):
+        table_references(tables, [entry])
 
 
 def test_development_diagnosis_separates_term_and_rule_gaps():
