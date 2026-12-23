@@ -15,6 +15,28 @@ from scripts.sl323 import parse_standard, read_pages
 SLT864_FILE = "SLT864-2026水利数据分类分级规则.pdf"
 # 正式出版的扫描件，没有文本层，用于逐项核对可搜索版
 PUBLISHED_FILE = "实时雨水情数据库表结构与标识符.pdf"
+# SL/T 864 表 A.1 水文的示例为降水量、水面蒸发量、水位、流量、含沙量、泥沙颗粒级配、水温、
+# 冰情、气温、水生态、墒情和分析计算评价结果。只收录主要要素明确属于这些示例的表，
+# 子类取 SL 323 所在章：第 6 章实时信息类、第 7 章预报信息类。其余表的取舍见材料文档
+HYDROLOGY_TABLES = {
+    "SLT864-2026-A1-WATER-HYDROLOGY-REALTIME": (
+        "6",
+        "第 6 章实时信息类表",
+        {
+            *("ST_PPTN_R", "ST_STORM_R", "ST_PSTAT_R", "ST_DAYEV_R", "ST_ESTAT_R"),
+            *("ST_RIVER_R", "ST_RSVR_R", "ST_WAS_R", "ST_TIDE_R"),
+            *("ST_RVAV_R", "ST_RSVRAV_R", "ST_WASAV_R", "ST_TIDEAV_R"),
+            *("ST_RVEVS_R", "ST_RSVREVS_R", "ST_WASEVS_R", "ST_TIDEEVS_R"),
+            *("ST_SED_R", "ST_TMP_R", "ST_TMPAV_R", "ST_TMPEVS_R"),
+            *("ST_QLICEINF_R", "ST_QTICEINF_R", "ST_SOIL_R"),
+        },
+    ),
+    "SLT864-2026-A1-WATER-HYDROLOGY-FORECAST": (
+        "7",
+        "第 7 章预报信息类表",
+        {"ST_FORECAST_F", "ST_TDFR_F", "ST_ASTROTD_F", "ST_SEDFR_F", "ST_ICEFR_F"},
+    ),
+}
 
 
 def import_rules(path: Path) -> tuple[dict[str, list[Candidate]], dict]:
@@ -93,6 +115,25 @@ def apply_published_review(fields: dict, tables: list[dict], review: dict) -> No
         issues[key.split(".")[0]].append(f"{key} 发布版核对：{note}")
 
 
+def table_references(tables: list[dict], references: list[dict]) -> dict[str, Candidate]:
+    """按表所属业务环节生成 SL/T 864 最低参考，未录入对应参考条目时不生成"""
+    chapters = {item["table"]: item["chapter"].split(".")[0] for item in tables}
+    entries = {item["id"]: item for item in references}
+    result = {}
+    for key, (chapter, label, names) in HYDROLOGY_TABLES.items():
+        if key not in entries:
+            continue
+        if any(chapters.get(name) != chapter for name in names):
+            raise ValueError(f"业务环节映射与 SL 323 {label}不符")
+        item = entries[key]
+        source = f"{item['source']} · 按所属表推定：SL 323—2011 {label}，未核对字段本身"
+        for name in names:
+            result[name] = Candidate(
+                path=item["path"], grade=item["minimumGrade"], source=source, reference=True
+            )
+    return result
+
+
 def save(path: Path, content: str) -> None:
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
         tmp.write(content)
@@ -127,7 +168,10 @@ def main() -> None:
         hashes[SLT864_FILE] = reference_data.pop("_source_sha256")
     if review:
         hashes[PUBLISHED_FILE] = review["_source_sha256"]
-    catalog = Catalog(version="sl323-v1", fields=fields, rules=rules, **reference_data)
+    stages = table_references(tables, reference_data.get("standardReferences", []))
+    catalog = Catalog(
+        version="sl323-v1", fields=fields, rules=rules, tableReferences=stages, **reference_data
+    )
     digest = hashlib.sha256((catalog.model_dump_json() + json.dumps(hashes)).encode()).hexdigest()
     catalog.version += "-" + digest[:16]
     report = {
