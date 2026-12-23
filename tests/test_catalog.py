@@ -26,7 +26,7 @@ from scripts.build_catalog import (
     table_references,
 )
 from scripts.diagnose_development import diagnose
-from scripts.sl323 import parse_standard
+from scripts.sl323 import field_index, parse_standard
 
 
 def workbook(path, *rows):
@@ -124,6 +124,13 @@ def test_grid_continuation_and_appendix_checks():
     assert any("空值列" in issue for issue in issues)
     assert any("附录 B 未列计量单位" in issue for issue in issues)
     assert any("附录 B 条目属于 ST_01_1" in issue for issue in issues)
+    # 字段索引列混入英文名末字母时仍按表编号定位
+    pages[107][1][0][2][6] = "gST_01_77"
+    index = field_index(pages)
+    assert index["X2"] == "ST_77.X2" and index["X7"] == "ST_1.X7"
+    pages[107][1][0][2][6] = "无法识别"
+    with pytest.raises(ValueError, match="字段索引"):
+        field_index(pages)
     pages[103][1][0][1][2] = "ST_UNKNOWN"
     with pytest.raises(ValueError, match="附录 A"):
         parse_standard(pages)
@@ -226,6 +233,24 @@ def test_table_reference_is_reviewable_and_never_overrides_rules():
     catalog.rules["示例表-水位"] = [Candidate(path="丙", grade=3, source="示例")]
     row = classify(meta.model_copy(update={"code": "z"}), catalog)
     assert row.status == "已匹配" and stage not in row.candidates
+
+
+def test_field_index_maps_undefined_fields_to_first_definition():
+    catalog = sample_catalog()
+    catalog.fieldIndex = {"Z": "ST_EX_R.Z"}
+    catalog.rules["示例表-水位"] = [Candidate(path="丙", grade=2, source="示例")]
+    # 非标准表与标准表中未定义的字段都按首次定义识别，表描述不参与核对
+    for table in ("ST_EX_COPY", "ST_OTHER_R"):
+        meta = Metadata(id=1, table=table, code="z", note="", tableNote="扩展表")
+        row = classify(meta, catalog)
+        assert row.term == "示例表-水位" and row.status == "已匹配"
+        assert row.termSource.startswith("等价映射 · SL 323 附录 B 字段索引")
+    # 字段描述不符或标准字段待核时不确认
+    meta = Metadata(id=1, table="ST_EX_COPY", code="Z", note="流量", tableNote="")
+    assert not classify(meta, catalog).term
+    catalog.fields["ST_EX_R.Z"].caution = "类型待核对"
+    assert not classify(meta.model_copy(update={"note": ""}), catalog).term
+    assert not classify(meta.model_copy(update={"code": "Q"}), catalog).term
 
 
 def test_table_references_follow_standard_chapters():
