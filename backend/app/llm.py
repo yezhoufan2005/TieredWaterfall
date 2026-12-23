@@ -1,0 +1,126 @@
+"""OpenAI 兼容的对话接口客户端，只负责传输、重试和用量记录
+
+密钥只从本机环境读取，不写入日志、数据库或错误信息
+"""
+
+import json
+import os
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.request import ProxyHandler, Request, build_opener
+
+
+class ModelError(Exception):
+    """调用失败。message 面向用户，不含密钥和请求内容"""
+
+
+@dataclass(frozen=True)
+class Reply:
+    content: str
+    model: str
+    prompt_tokens: int
+    completion_tokens: int
+    latency_ms: int
+
+
+@dataclass(frozen=True)
+class ModelConfig:
+    base_url: str
+    api_key: str
+    model: str
+    # 默认直连。urllib 会自动使用 macOS 系统代理，本机代理改写证书时请求失败
+    proxy: str = ""
+
+    @property
+    def host(self) -> str:
+        return self.base_url.split("://", 1)[-1].split("/", 1)[0]
+
+
+def load_config(env_file: Path = Path(".env")) -> ModelConfig | None:
+    """环境变量优先，其次读取仓库根目录 .env，缺任一项时视为未配置"""
+    values = {}
+    if env_file.is_file():
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            key, sep, value = line.partition("=")
+            if sep and not key.lstrip().startswith("#"):
+                values[key.strip()] = value.strip()
+    names = ("TW_MODEL_BASE_URL", "TW_MODEL_API_KEY", "TW_MODEL_NAME", "TW_MODEL_PROXY")
+    pick = {name: os.environ.get(name) or values.get(name, "") for name in names}
+    if not all(pick[name] for name in names[:3]):
+        return None
+    return ModelConfig(
+        base_url=pick["TW_MODEL_BASE_URL"].rstrip("/"),
+        api_key=pick["TW_MODEL_API_KEY"],
+        model=pick["TW_MODEL_NAME"],
+        proxy=pick["TW_MODEL_PROXY"],
+    )
+
+
+class ChatClient:
+    # 限流和服务端错误可重试，鉴权或请求格式错误立即失败
+    RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+
+    def __init__(self, config: ModelConfig, timeout: float = 90, retries: int = 2):
+        self.config = config
+        self.timeout = timeout
+        self.retries = retries
+        proxies = {"http": config.proxy, "https": config.proxy} if config.proxy else {}
+        self.opener = build_opener(ProxyHandler(proxies))
+
+    # 推理模型的思考过程也计入 max_tokens，上限过低时正文会被截断
+    def complete(self, system: str, user: str, max_tokens: int = 8000) -> Reply:
+        body = json.dumps(
+            {
+                "model": self.config.model,
+                "temperature": 0,
+                "max_tokens": max_tokens,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            },
+            ensure_ascii=False,
+        ).encode()
+        request = Request(
+            f"{self.config.base_url}/v1/chat/completions",
+            data=body,
+            headers={
+                "Authorization": f"Bearer {self.config.api_key}",
+                "Content-Type": "application/json",
+            },
+        )
+        for attempt in range(self.retries + 1):
+            started = time.monotonic()
+            try:
+                with self.opener.open(request, timeout=self.timeout) as response:
+                    data = json.load(response)
+                break
+            except HTTPError as error:
+                if error.code not in self.RETRY_STATUS or attempt == self.retries:
+                    raise ModelError(f"模型服务返回 HTTP {error.code}") from None
+            except (URLError, TimeoutError, OSError) as error:
+                if attempt == self.retries:
+                    reason = "超时" if isinstance(error, TimeoutError) else "网络不可用"
+                    if "CERTIFICATE_VERIFY_FAILED" in str(error):
+                        reason = "证书校验失败，请检查网络代理"
+                    raise ModelError(f"模型服务{reason}") from None
+            except json.JSONDecodeError:
+                raise ModelError("模型服务返回的不是 JSON") from None
+            time.sleep(2**attempt)
+        try:
+            choice = data["choices"][0]
+            usage = data.get("usage") or {}
+            if choice.get("finish_reason") == "length":
+                raise ModelError("模型输出超过长度上限")
+            return Reply(
+                content=choice["message"]["content"] or "",
+                model=data.get("model") or self.config.model,
+                prompt_tokens=int(usage.get("prompt_tokens") or 0),
+                completion_tokens=int(usage.get("completion_tokens") or 0),
+                latency_ms=round((time.monotonic() - started) * 1000),
+            )
+        except (KeyError, IndexError, TypeError, ValueError):
+            raise ModelError("模型服务响应缺少必要字段") from None

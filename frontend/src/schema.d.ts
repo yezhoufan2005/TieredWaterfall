@@ -107,6 +107,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Model Status */
+        get: operations["model_status_api_model_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/model/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save Settings */
+        put: operations["save_settings_api_model_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Run Status */
+        get: operations["run_status_api_tasks__task_id__model_get"];
+        put?: never;
+        /** Start Run */
+        post: operations["start_run_api_tasks__task_id__model_post"];
+        /** Cancel Run */
+        delete: operations["cancel_run_api_tasks__task_id__model_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/model/usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Task Usage */
+        get: operations["task_usage_api_tasks__task_id__model_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/rows/{row_id}/outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Outbound Preview */
+        get: operations["outbound_preview_api_tasks__task_id__rows__row_id__outbound_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/rows/{row_id}/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Adopt */
+        post: operations["adopt_api_tasks__task_id__rows__row_id__adopt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adopt Batch
+         * @description 批量采纳只接受模型审查为“通过”的有效建议，其余逐行说明原因
+         */
+        post: operations["adopt_batch_api_tasks__task_id__adopt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/export": {
         parameters: {
             query?: never;
@@ -128,6 +252,49 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AdoptRequest */
+        AdoptRequest: {
+            /** Version */
+            version: number;
+            /** Reason */
+            reason: string;
+        };
+        /** Assessment */
+        Assessment: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "通过" | "修订" | "人工复核";
+            /**
+             * Feedback
+             * @default
+             */
+            feedback: string;
+        };
+        /** Basis */
+        Basis: {
+            /** Version */
+            version: number;
+            /** Term */
+            term: string;
+        };
+        /** BatchAdopt */
+        BatchAdopt: {
+            /** Rows */
+            rows: number[];
+            /** Reason */
+            reason: string;
+        };
+        /** BatchResult */
+        BatchResult: {
+            /** Adopted */
+            adopted: components["schemas"]["RecordRow"][];
+            /** Skipped */
+            skipped: {
+                [key: string]: string;
+            };
+        };
         /** Body_preview_api_preview_post */
         Body_preview_api_preview_post: {
             /**
@@ -218,6 +385,56 @@ export interface components {
             /** Note */
             note: string;
         };
+        /**
+         * ModelSettings
+         * @description 外发范围与预算开关，保存在本机库
+         */
+        ModelSettings: {
+            /**
+             * Disclosure
+             * @default 宽松
+             * @enum {string}
+             */
+            disclosure: "宽松" | "严格";
+            /**
+             * Budgetenabled
+             * @default false
+             */
+            budgetEnabled: boolean;
+            /**
+             * Dailytokens
+             * @default 2000000
+             */
+            dailyTokens: number;
+            /**
+             * Tasktokens
+             * @default 500000
+             */
+            taskTokens: number;
+            /**
+             * Concurrency
+             * @default 4
+             */
+            concurrency: number;
+        };
+        /** ModelStatus */
+        ModelStatus: {
+            /** Configured */
+            configured: boolean;
+            /** Model */
+            model: string;
+            /** Host */
+            host: string;
+            /** Promptversion */
+            promptVersion: string;
+            settings: components["schemas"]["ModelSettings"];
+            /** Usedtoday */
+            usedToday: number;
+            /** Daystart */
+            dayStart: string;
+            /** Strictrules */
+            strictRules: string[];
+        };
         /** Preview */
         Preview: {
             /** Fields */
@@ -226,6 +443,19 @@ export interface components {
             ignored: string[];
             /** Sheet */
             sheet: string;
+        };
+        /** Proposal */
+        Proposal: {
+            /** Path */
+            path: string;
+            /** Grade */
+            grade: number;
+            /** Classification Reason */
+            classification_reason: string;
+            /** Grading Reason */
+            grading_reason: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
         };
         /** RecordRow */
         RecordRow: {
@@ -278,6 +508,11 @@ export interface components {
              * Format: date-time
              */
             time: string;
+            /**
+             * Adopted
+             * @default
+             */
+            adopted: string;
         };
         /** ReviewRequest */
         ReviewRequest: {
@@ -289,6 +524,64 @@ export interface components {
             reason: string;
             /** Choice */
             choice?: number | null;
+        };
+        /** RunRequest */
+        RunRequest: {
+            /** Rows */
+            rows?: number[] | null;
+            /**
+             * Retry
+             * @default false
+             */
+            retry: boolean;
+        };
+        /** RunState */
+        RunState: {
+            /** Id */
+            id: number;
+            /** Taskid */
+            taskId: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "运行中" | "已完成" | "已取消" | "已中断" | "预算用尽";
+            /** Total */
+            total: number;
+            /**
+             * Done
+             * @default 0
+             */
+            done: number;
+            /**
+             * Failed
+             * @default 0
+             */
+            failed: number;
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped: number;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Disclosure */
+            disclosure: string;
+            /** Model */
+            model: string;
         };
         /** StandardField */
         StandardField: {
@@ -325,6 +618,52 @@ export interface components {
             /** Source */
             source: string;
         };
+        /** Suggestion */
+        Suggestion: {
+            /**
+             * Stage
+             * @enum {string}
+             */
+            stage: "术语" | "分类分级";
+            basis: components["schemas"]["Basis"];
+            term?: components["schemas"]["TermProposal"] | null;
+            proposal?: components["schemas"]["Proposal"] | null;
+            /** Candidate */
+            candidate?: number | null;
+            assessment?: components["schemas"]["Assessment"] | null;
+            /**
+             * Rounds
+             * @default 1
+             */
+            rounds: number;
+            /**
+             * Error
+             * @default
+             */
+            error: string;
+            /** Model */
+            model: string;
+            /**
+             * Disclosure
+             * @enum {string}
+             */
+            disclosure: "宽松" | "严格";
+            /**
+             * Promptversion
+             * @default assist-v3
+             */
+            promptVersion: string;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+        };
         /** Task */
         Task: {
             /** Id */
@@ -334,6 +673,13 @@ export interface components {
             catalog: components["schemas"]["Catalog"];
             /** Rows */
             rows: components["schemas"]["RecordRow"][];
+            /**
+             * Suggestions
+             * @default {}
+             */
+            suggestions: {
+                [key: string]: components["schemas"]["Suggestion"];
+            };
         };
         /** TaskRequest */
         TaskRequest: {
@@ -363,6 +709,15 @@ export interface components {
             statuses: {
                 [key: string]: number;
             };
+        };
+        /** TermProposal */
+        TermProposal: {
+            /** Term */
+            term: string;
+            /** Reason */
+            reason: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
         };
         /** ValidationError */
         ValidationError: {
@@ -579,6 +934,292 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecordRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    model_status_api_model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelStatus"];
+                };
+            };
+        };
+    };
+    save_settings_api_model_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelSettings"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelSettings"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_status_api_tasks__task_id__model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunState"] | null;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_run_api_tasks__task_id__model_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_run_api_tasks__task_id__model_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    task_usage_api_tasks__task_id__model_usage_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: number | null;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    outbound_preview_api_tasks__task_id__rows__row_id__outbound_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+                row_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adopt_api_tasks__task_id__rows__row_id__adopt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+                row_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdoptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecordRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adopt_batch_api_tasks__task_id__adopt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchAdopt"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchResult"];
                 };
             };
             /** @description Validation Error */

@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { Button, Tooltip } from 'antd'
 import { ArrowLeft, CheckCheck, ChevronDown, ChevronUp, FileText, History, PencilLine, ScanText, ShieldCheck } from 'lucide-react'
 import type { RecordRow, Task } from './api'
@@ -15,9 +16,11 @@ type Props = {
   move: (offset: number) => void
   back: () => void
   review: (edit: boolean) => void
+  // 模型建议区，放在规则结论之后、复核记录之前
+  model?: ReactNode
 }
 
-export function Details({ row, standard, position, total, move, back, review }: Props) {
+export function Details({ row, standard, position, total, move, back, review, model }: Props) {
   const { term, candidates, status, result, original, termSource: source } = row
   return <aside aria-label="字段详情" className="details">
     <div className="detail-bar">
@@ -58,12 +61,14 @@ export function Details({ row, standard, position, total, move, back, review }: 
           </div>)}
         </> : <p className="muted">{term ? '当前目录未覆盖该术语，需补充判定依据' : '术语未确认，已跳过分类分级'}</p>}
       </section>
+      {model}
       {row.history.length > 0 && <section>
         <h4><History size={16}/>复核记录</h4>
         <p>初始术语：{original || '未确认'}</p>
         {row.history.map((item, i) => <div key={i} className="entry">
           <strong>{item.term}{item.choice ? ` · ${item.choice.path} · ${item.choice.grade} 级` : ' · 重新判定'}</strong>
           <p>{item.reason}</p>
+          {item.adopted && <small>采纳模型建议 · {item.adopted}</small>}
         </div>)}
       </section>}
     </div>

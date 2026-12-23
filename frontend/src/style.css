@@ -131,6 +131,20 @@ section strong { font-weight: 500; }
 .choice { padding: 10px 0; cursor: pointer; }
 .choice input { accent-color: var(--brand); }
 .error { color: #ae2929; }
+.model-heading { font-size: 14px; margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+.model-heading:first-of-type { border-top: 0; padding-top: 0; }
+.run { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfd; }
+.run-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.settings { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 12px 14px; margin-top: 12px; }
+.settings > span, .settings > label { color: var(--muted); align-self: start; padding-top: 5px; }
+.settings p { margin: 6px 0 0; font-size: 12px; }
+.settings .ant-input-number { width: 240px; max-width: 100%; }
+.rules { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--muted); }
+.assessment { display: inline-block; margin-left: 8px; font-size: 12px; line-height: 20px; padding: 0 7px; border-radius: 4px; color: #915408; background: #fff2da; }
+.assessment[data-status=通过] { color: #066956; background: #d9f5ec; }
+.detail-body p b { font-weight: 600; margin-right: 4px; }
+.detail-body .adopt { margin-top: 10px; }
+@media (max-width: 620px) { .settings { grid-template-columns: 1fr; gap: 4px; } .settings > span, .settings > label { padding-top: 8px; } }
 @media (max-width: 1180px) {
   :root { --gutter: 16px; }
   .filters { gap: 12px; }

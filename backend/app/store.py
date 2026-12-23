@@ -3,6 +3,7 @@ import json
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
 from alembic import command
 from alembic.config import Config
@@ -11,7 +12,8 @@ from sqlalchemy import MetaData, create_engine, func, select
 from sqlalchemy.dialects.sqlite import insert
 
 from .catalog import classify
-from .domain import Catalog, Metadata, RecordRow, ReviewRequest, revise
+from .domain import Candidate, Catalog, Metadata, RecordRow, ReviewRequest, revise
+from .suggestions import ModelSettings, Suggestion
 
 
 class Task(BaseModel):
@@ -19,6 +21,23 @@ class Task(BaseModel):
     name: str
     catalog: Catalog
     rows: list[RecordRow]
+    # 键为来源序号。建议的 basis 与行的复核次数和术语不一致时已失效
+    suggestions: dict[int, Suggestion] = {}
+
+
+class RunState(BaseModel):
+    id: int
+    taskId: int
+    createdAt: datetime
+    status: Literal["运行中", "已完成", "已取消", "已中断", "预算用尽"]
+    total: int
+    done: int = 0
+    failed: int = 0
+    skipped: int = 0
+    tokens: int = 0
+    message: str = ""
+    disclosure: str
+    model: str
 
 
 class TaskSummary(BaseModel):
@@ -48,17 +67,30 @@ def payload(row: RecordRow) -> dict:
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
-        self.engine = create_engine(f"sqlite:///{path}")
+        # 批量运行在后台线程写库，等待锁而不是立即报错
+        self.engine = create_engine(f"sqlite:///{path}", connect_args={"timeout": 30})
         config = Config()
         config.set_main_option("script_location", str(Path(__file__).parents[1] / "migrations"))
         with self.engine.begin() as connection:
             config.attributes["connection"] = connection
             command.upgrade(config, "head")
         metadata = MetaData()
-        metadata.reflect(bind=self.engine, only=["catalogs", "tasks", "records"])
-        self.catalogs = metadata.tables["catalogs"]
-        self.tasks = metadata.tables["tasks"]
-        self.records = metadata.tables["records"]
+        names = ["catalogs", "tasks", "records", "settings", "model_runs", "model_calls"]
+        metadata.reflect(bind=self.engine, only=[*names, "suggestions"])
+        self.catalogs, self.tasks, self.records, self.settings_table, self.runs, self.calls = (
+            metadata.tables[name] for name in names
+        )
+        self.suggestion_table = metadata.tables["suggestions"]
+        # 上次进程退出时仍在运行的批次无法继续，标记为中断，可从界面重新发起
+        with self.engine.begin() as conn:
+            for run_id, payload in conn.execute(
+                select(self.runs.c.id, self.runs.c.payload).where(self.runs.c.status == "运行中")
+            ):
+                conn.execute(
+                    self.runs.update()
+                    .where(self.runs.c.id == run_id)
+                    .values(status="已中断", payload={**payload, "status": "已中断"})
+                )
 
     def create(self, name: str, fields: list[Metadata], catalog: Catalog) -> Task:
         if len({f.id for f in fields}) != len(fields):
@@ -110,7 +142,14 @@ class Store:
                 .where(self.records.c.task_id == task["id"])
                 .order_by(self.records.c.source_row)
             ).all()
-            return Task(**task, rows=rows)
+            suggestions = dict(
+                conn.execute(
+                    select(
+                        self.suggestion_table.c.source_row, self.suggestion_table.c.payload
+                    ).where(self.suggestion_table.c.task_id == task["id"])
+                ).all()
+            )
+            return Task(**task, rows=rows, suggestions=suggestions)
 
     def list(self, limit: int) -> list[TaskSummary]:
         """最近的任务及各状态行数，供重新打开历史任务"""
@@ -148,7 +187,14 @@ class Store:
             for task in recent
         ]
 
-    def review(self, task_id: int, source_row: int, change: ReviewRequest) -> RecordRow:
+    def review(
+        self,
+        task_id: int,
+        source_row: int,
+        change: ReviewRequest,
+        proposed: Candidate | None = None,
+        adopted: str = "",
+    ) -> RecordRow:
         records = self.records
         key = (records.c.task_id == task_id) & (records.c.source_row == source_row)
         with self.engine.begin() as conn:
@@ -164,7 +210,11 @@ class Store:
             if data.version != change.version:
                 raise Conflict
             updated = revise(
-                RecordRow.model_validate(data.payload), change, Catalog.model_validate(data.catalog)
+                RecordRow.model_validate(data.payload),
+                change,
+                Catalog.model_validate(data.catalog),
+                proposed,
+                adopted,
             )
             # 写入时再次比较版本，避免两个标签页丢失彼此的复核记录
             result = conn.execute(
@@ -175,3 +225,84 @@ class Store:
             if not result.rowcount:
                 raise Conflict
             return updated
+
+    def model_settings(self) -> ModelSettings:
+        with self.engine.connect() as conn:
+            value = conn.scalar(
+                select(self.settings_table.c.value).where(self.settings_table.c.key == "model")
+            )
+        return ModelSettings.model_validate(value or {})
+
+    def save_settings(self, settings: ModelSettings) -> ModelSettings:
+        with self.engine.begin() as conn:
+            conn.execute(
+                insert(self.settings_table)
+                .values(key="model", value=settings.model_dump())
+                .on_conflict_do_update(
+                    index_elements=["key"], set_={"value": settings.model_dump()}
+                )
+            )
+        return settings
+
+    def save_suggestion(self, task_id: int, source_row: int, suggestion: Suggestion) -> None:
+        value = suggestion.model_dump(mode="json")
+        with self.engine.begin() as conn:
+            conn.execute(
+                insert(self.suggestion_table)
+                .values(task_id=task_id, source_row=source_row, payload=value)
+                .on_conflict_do_update(
+                    index_elements=["task_id", "source_row"], set_={"payload": value}
+                )
+            )
+
+    def log_call(self, run_id: int, task_id: int, source_row: int, tokens: int, record: dict):
+        with self.engine.begin() as conn:
+            conn.execute(
+                self.calls.insert().values(
+                    run_id=run_id,
+                    task_id=task_id,
+                    source_row=source_row,
+                    created_at=datetime.now(UTC),
+                    tokens=tokens,
+                    payload=record,
+                )
+            )
+
+    def usage(self, task_id: int | None = None, since: datetime | None = None) -> int:
+        query = select(func.coalesce(func.sum(self.calls.c.tokens), 0))
+        if task_id is not None:
+            query = query.where(self.calls.c.task_id == task_id)
+        if since is not None:
+            query = query.where(self.calls.c.created_at >= since.astimezone(UTC))
+        with self.engine.connect() as conn:
+            return conn.scalar(query)
+
+    def create_run(self, state: dict) -> RunState:
+        now = datetime.now(UTC)
+        with self.engine.begin() as conn:
+            run_id = conn.execute(
+                self.runs.insert().values(
+                    task_id=state["taskId"], created_at=now, status=state["status"], payload={}
+                )
+            ).inserted_primary_key[0]
+        run = RunState(id=run_id, createdAt=now, **state)
+        self.save_run(run)
+        return run
+
+    def save_run(self, run: RunState) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                self.runs.update()
+                .where(self.runs.c.id == run.id)
+                .values(status=run.status, payload=run.model_dump(mode="json"))
+            )
+
+    def latest_run(self, task_id: int) -> RunState | None:
+        with self.engine.connect() as conn:
+            payload = conn.scalar(
+                select(self.runs.c.payload)
+                .where(self.runs.c.task_id == task_id)
+                .order_by(self.runs.c.id.desc())
+                .limit(1)
+            )
+        return RunState.model_validate(payload) if payload else None

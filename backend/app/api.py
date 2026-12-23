@@ -8,13 +8,18 @@ from zipfile import BadZipFile
 
 from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from xlrd import XLRDError
 from xlrd.compdoc import CompDocError
 
+from .assist import STRICT_RULES, Skip
+from .assist import preview as outbound
 from .catalog import CATALOG, REFERENCES
-from .domain import Catalog, Metadata, RecordRow, Required, ReviewRequest
-from .store import Conflict, Store, Task, TaskSummary
+from .domain import Candidate, Catalog, Metadata, RecordRow, Required, ReviewRequest
+from .llm import load_config
+from .runner import Runner, budget_left, current, start_of_day
+from .store import Conflict, RunState, Store, Task, TaskSummary
+from .suggestions import PROMPT_VERSION, ModelSettings
 from .workbooks import MAX_BYTES, MAX_ROWS, Preview, export_excel, preview_excel
 
 
@@ -24,13 +29,49 @@ class TaskRequest(BaseModel):
     demo: bool = Field(default=False, strict=True)
 
 
-def create_app(database: Path, catalog_path: Path | None = None) -> FastAPI:
+class ModelStatus(BaseModel):
+    configured: bool
+    model: str
+    host: str
+    promptVersion: str
+    settings: ModelSettings
+    usedToday: int
+    # 单日起算时刻，按本机时区的自然日
+    dayStart: str
+    strictRules: list[str]
+
+
+class RunRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rows: list[int] | None = Field(default=None, max_length=MAX_ROWS)
+    retry: bool = False
+
+
+class AdoptRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=0)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class BatchAdopt(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    rows: list[int] = Field(min_length=1, max_length=MAX_ROWS)
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+class BatchResult(BaseModel):
+    adopted: list[RecordRow]
+    skipped: dict[int, str]
+
+
+def create_app(database: Path, catalog_path: Path | None = None, model: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.catalog = (
             Catalog.model_validate_json(catalog_path.read_bytes()) if catalog_path else REFERENCES
         )
         app.state.store = Store(database)
+        app.state.runner = Runner(app.state.store, load_config() if model else None)
         try:
             yield
         finally:
@@ -100,6 +141,114 @@ def create_app(database: Path, catalog_path: Path | None = None) -> FastAPI:
             raise HTTPException(404, "未找到该字段") from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/model")
+    def model_status() -> ModelStatus:
+        config = app.state.runner.config
+        store = app.state.store
+        day = start_of_day()
+        return ModelStatus(
+            configured=config is not None,
+            model=config.model if config else "",
+            host=config.host if config else "",
+            promptVersion=PROMPT_VERSION,
+            settings=store.model_settings(),
+            usedToday=store.usage(since=day),
+            dayStart=day.isoformat(),
+            strictRules=list(STRICT_RULES),
+        )
+
+    @app.put("/api/model/settings")
+    def save_settings(settings: ModelSettings) -> ModelSettings:
+        return app.state.store.save_settings(settings)
+
+    @app.get("/api/tasks/{task_id}/model")
+    def run_status(task_id: int) -> RunState | None:
+        return app.state.store.latest_run(task_id)
+
+    @app.get("/api/tasks/{task_id}/model/usage")
+    def task_usage(task_id: int) -> dict[str, int | None]:
+        store = app.state.store
+        left, _ = budget_left(store, store.model_settings(), task_id)
+        return {"used": store.usage(task_id=task_id), "left": left}
+
+    @app.post("/api/tasks/{task_id}/model", status_code=202)
+    def start_run(task_id: int, request: RunRequest) -> RunState:
+        try:
+            return app.state.runner.start(task_id, request.rows, request.retry)
+        except LookupError as exc:
+            raise HTTPException(404, "任务不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.delete("/api/tasks/{task_id}/model", status_code=204)
+    def cancel_run(task_id: int) -> None:
+        app.state.runner.cancel(task_id)
+
+    @app.get("/api/tasks/{task_id}/rows/{row_id}/outbound")
+    def outbound_preview(task_id: int, row_id: int) -> dict[str, str]:
+        task = get_task(task_id)
+        row = next((r for r in task.rows if r.id == row_id), None)
+        if row is None:
+            raise HTTPException(404, "未找到该字段")
+        try:
+            return outbound(row, task.catalog, app.state.store.model_settings())
+        except Skip as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    def adopt_one(task: Task, row_id: int, version: int, reason: str) -> RecordRow:
+        row = next((r for r in task.rows if r.id == row_id), None)
+        suggestion = task.suggestions.get(row_id)
+        if row is None:
+            raise LookupError
+        if not current(suggestion, row) or len(row.history) != version:
+            raise Conflict
+        label = f"{suggestion.model} · {suggestion.promptVersion}"
+        if suggestion.stage == "术语":
+            change = ReviewRequest(version=version, term=suggestion.term.term, reason=reason)
+            return app.state.store.review(task.id, row_id, change, adopted=label)
+        proposal = suggestion.proposal
+        candidate = (
+            row.candidates[suggestion.candidate]
+            if suggestion.candidate is not None
+            else Candidate(
+                path=proposal.path,
+                grade=proposal.grade,
+                source=f"模型建议 · {label} · 引用 {', '.join(proposal.evidence_ids)}",
+            )
+        )
+        change = ReviewRequest(version=version, term=row.term, reason=reason)
+        return app.state.store.review(task.id, row_id, change, candidate, label)
+
+    @app.post("/api/tasks/{task_id}/rows/{row_id}/adopt")
+    def adopt(task_id: int, row_id: int, request: AdoptRequest) -> RecordRow:
+        try:
+            return adopt_one(get_task(task_id), row_id, request.version, request.reason)
+        except Conflict as exc:
+            raise HTTPException(409, "记录或建议已更新，请刷新后重新核对") from exc
+        except LookupError as exc:
+            raise HTTPException(404, "未找到该字段") from exc
+
+    @app.post("/api/tasks/{task_id}/adopt")
+    def adopt_batch(task_id: int, request: BatchAdopt) -> BatchResult:
+        """批量采纳只接受模型审查为“通过”的有效建议，其余逐行说明原因"""
+        task = get_task(task_id)
+        rows = {r.id: r for r in task.rows}
+        adopted, skipped = [], {}
+        for row_id in dict.fromkeys(request.rows):
+            row, suggestion = rows.get(row_id), task.suggestions.get(row_id)
+            if row is None:
+                skipped[row_id] = "未找到该字段"
+            elif not current(suggestion, row):
+                skipped[row_id] = "没有有效建议"
+            elif suggestion.assessment is None or suggestion.assessment.status != "通过":
+                skipped[row_id] = "模型审查未通过"
+            else:
+                try:
+                    adopted.append(adopt_one(task, row_id, len(row.history), request.reason))
+                except Conflict:
+                    skipped[row_id] = "记录已更新"
+        return BatchResult(adopted=adopted, skipped=skipped)
 
     @app.get("/api/tasks/{task_id}/export", response_class=Response)
     def export(task_id: int) -> Response:

@@ -9,6 +9,15 @@ export type Review = Schemas['ReviewRequest']
 export type Task = Schemas['Task']
 export type TaskSummary = Schemas['TaskSummary']
 export type Rules = Schemas['Catalog']['rules']
+export type ModelStatus = Schemas['ModelStatus']
+export type ModelSettings = Schemas['ModelSettings']
+export type RunState = Schemas['RunState']
+export type Suggestion = Schemas['Suggestion']
+export type BatchResult = Schemas['BatchResult']
+
+// 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
+export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
+  !!s && !s.error && s.basis.version === row.history.length && s.basis.term === row.term
 
 const api = createClient<paths>()
 
@@ -26,6 +35,49 @@ export async function openTask(): Promise<Task> {
   const id = new URLSearchParams(location.search).get('task')
   if (id) return unwrap(await api.GET('/api/tasks/{task_id}', { params: { path: { task_id: Number(id) } } }))
   return unwrap(await api.GET('/api/tasks/latest')) ?? createTask(samples, '')
+}
+
+export async function getTask(task_id: number): Promise<Task> {
+  return unwrap(await api.GET('/api/tasks/{task_id}', { params: { path: { task_id } } }))
+}
+
+export async function getModel(): Promise<ModelStatus> {
+  return unwrap(await api.GET('/api/model'))
+}
+
+export async function saveSettings(body: ModelSettings): Promise<ModelSettings> {
+  return unwrap(await api.PUT('/api/model/settings', { body }))
+}
+
+export async function runStatus(task_id: number): Promise<RunState | null> {
+  return unwrap(await api.GET('/api/tasks/{task_id}/model', { params: { path: { task_id } } }))
+}
+
+export async function taskUsage(task_id: number) {
+  return unwrap(await api.GET('/api/tasks/{task_id}/model/usage', { params: { path: { task_id } } }))
+}
+
+export async function startRun(task_id: number, rows: number[] | null, retry = false): Promise<RunState> {
+  return unwrap(await api.POST('/api/tasks/{task_id}/model', { params: { path: { task_id } }, body: { rows, retry } }))
+}
+
+export async function cancelRun(task_id: number): Promise<void> {
+  const { response } = await api.DELETE('/api/tasks/{task_id}/model', { params: { path: { task_id } } })
+  if (!response.ok) throw new Error(`取消失败（${response.status}）`)
+}
+
+export async function outbound(task_id: number, row_id: number): Promise<Record<string, string>> {
+  return unwrap(await api.GET('/api/tasks/{task_id}/rows/{row_id}/outbound', { params: { path: { task_id, row_id } } }))
+}
+
+export async function adopt(task_id: number, row_id: number, version: number, reason: string): Promise<RecordRow> {
+  return unwrap(await api.POST('/api/tasks/{task_id}/rows/{row_id}/adopt', {
+    params: { path: { task_id, row_id } }, body: { version, reason },
+  }))
+}
+
+export async function adoptBatch(task_id: number, rows: number[], reason: string): Promise<BatchResult> {
+  return unwrap(await api.POST('/api/tasks/{task_id}/adopt', { params: { path: { task_id } }, body: { rows, reason } }))
 }
 
 export async function listTasks(): Promise<TaskSummary[]> {
