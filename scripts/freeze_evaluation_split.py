@@ -1,4 +1,4 @@
-"""在本地冻结按来源表分组的内部留出清单，不读取人工标签列。"""
+"""在本地冻结按来源表分组的内部留出清单，不读取人工标签列"""
 
 import argparse
 import hashlib
@@ -14,7 +14,7 @@ from scripts.audit_materials import MANUAL_FILE, manual_rows
 
 SPLIT_VERSION = "rainfall-internal-v1"
 COLUMNS = ("表名", "字段名", "字段描述")
-# 前期已逐行看过的例子和拟用于原型的样例，不进入留出评估。
+# 前期已逐行看过的例子和拟用于原型的样例，不进入留出评估
 DEVELOPMENT_TABLES = frozenset(
     {
         "ST_FORECAST_F",
@@ -34,7 +34,7 @@ def identifier(value: str) -> str:
 
 
 def table_family(table: str) -> str:
-    # 仅合并标准命名中前缀、主体相同而类别后缀不同的表；不猜测业务异名。
+    # 仅合并标准命名中前缀、主体相同而类别后缀不同的表
     return re.sub(r"^(ST_[A-Z0-9_]+)_[BRFSED]$", r"\1", table)
 
 
@@ -100,7 +100,7 @@ def main() -> None:
     if args.output.suffix != ".json" or args.output.resolve().is_relative_to(
         args.materials.resolve()
     ):
-        parser.exit(1, "请将 JSON 清单保存到材料目录之外。\n")
+        parser.exit(1, "请将 JSON 清单保存到材料目录之外\n")
     try:
         with source.open("rb") as stream:
             source_hash = hashlib.file_digest(stream, "sha256").hexdigest()
@@ -110,7 +110,7 @@ def main() -> None:
         with args.output.open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n")
     except FileExistsError:
-        parser.exit(1, "清单已存在，未覆盖。复算时请另选输出路径。\n")
+        parser.exit(1, "清单已存在，未覆盖。复算时请另选输出路径\n")
     except (OSError, KeyError, ValueError, XLRDError) as error:
         parser.exit(1, f"冻结评估清单失败：{error}\n")
     print(json.dumps({"summary": split["summary"], "overlap": split["overlap"]}, indent=2))

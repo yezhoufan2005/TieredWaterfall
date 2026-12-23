@@ -1,4 +1,4 @@
-"""读取 SL 323 可搜索版。正文决定字段归属，附录 B 是全书索引，不能代替表结构。"""
+"""读取 SL 323 可搜索版。正文决定字段归属，附录 B 是全书索引，不能代替表结构"""
 
 import re
 from pathlib import Path
@@ -7,7 +7,7 @@ from backend.app.domain import StandardField, term_key
 
 
 def read_pages(path: Path):
-    # 仅离线构建组需要 PDF 依赖，服务和合成测试不读取原件。
+    # 仅离线构建组需要 PDF 依赖，服务和合成测试不读取原件
     import pdfplumber
 
     with pdfplumber.open(path) as pdf:
@@ -46,7 +46,7 @@ def structure_rows(pages: dict) -> list:
                     raise ValueError(f"PDF 第 {page} 页字段表头不符")
                 rows = grid[1:]
             elif len(header) == 7 and header[0].isdigit():
-                # 跨页续表可能没有重复表头。
+                # 跨页续表可能没有重复表头
                 rows = grid
             else:
                 continue
@@ -58,7 +58,7 @@ def structure_rows(pages: dict) -> list:
 
 
 def unit_text(unit: str) -> str:
-    # 本版表格中 10 的幂及面积、体积的上标被提取为基线数字。
+    # 本版表格中 10 的幂及面积、体积的上标被提取为基线数字
     unit = re.sub(
         r"^10([246])",
         lambda m: "10" + m[1].translate(str.maketrans("246", "²⁴⁶")),
@@ -87,7 +87,7 @@ def parse_standard(pages: dict) -> tuple[dict[str, StandardField], list[dict]]:
         if identifier != table or serial != tables[table][3]:
             raise ValueError(f"{chapter} 与附录 A 的表标识或编号不符")
         purpose = general.split("表标识：")[0].replace("\n", "").strip()
-        # 独立比对纯文本和网格，捕获续表或末行丢失。只匹配行内空格，避免吞并空行序号。
+        # 独立比对纯文本和网格，捕获续表或末行丢失。只匹配行内空格，避免吞并空行序号
         expected = re.findall(
             r"^(\d+) +([^\n]+?) +([A-Z][A-Z0-9_]*) +(?:DATETIME|(?:VC|C|N) *\()",
             general,

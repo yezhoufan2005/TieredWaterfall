@@ -1,4 +1,4 @@
-"""只读复核原始工作簿的聚合基线，不输出逐行人工标签。"""
+"""只读复核原始工作簿的聚合基线，不输出逐行人工标签"""
 
 import argparse
 import json
@@ -27,7 +27,7 @@ def text(value: object) -> str:
 
 
 def comparison_key(value: str) -> str:
-    # 按论文口径评分，不应用检索时更宽松的术语归一化。
+    # 按论文口径评分，不应用检索时更宽松的术语归一化
     return re.sub(r"\s+", "", value).translate(PARENS)
 
 

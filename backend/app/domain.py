@@ -1,4 +1,4 @@
-"""字段判定与复核。已确认术语是分类分级的前置条件。"""
+"""字段判定与复核，已确认术语是分类分级的前置条件"""
 
 import unicodedata
 from datetime import UTC, datetime
@@ -93,12 +93,12 @@ def decide(
     term = last.term if last else original
     candidates = catalog.rules.get(term_key(term), []) if term else []
     related = ""
-    # 仅使用标准字段名召回，不从任意术语截取后缀。同名不证明业务对象相同。
+    # 仅使用标准字段名召回，不从任意术语截取后缀。同名不证明业务对象相同
     if term and not candidates and field_name:
         candidates = catalog.rules.get(term_key(field_name), [])
         if candidates:
             related = field_name
-    # 更改术语后只考虑新一轮的选择，不沿用上次复核的结论。
+    # 更改术语后只考虑新一轮的选择，不沿用上次复核的结论
     selected = last.choice if last else None
     result = selected or (candidates[0] if len(candidates) == 1 and not related else None)
     if selected:

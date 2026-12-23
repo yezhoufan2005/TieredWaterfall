@@ -1,4 +1,4 @@
-"""标准识别与演示对照隔离，分类只使用当前任务的目录。"""
+"""标准识别与演示对照隔离，分类只使用当前任务的目录"""
 
 from .domain import Candidate, Catalog, Metadata, RecordRow, decide, term_key
 
@@ -58,7 +58,7 @@ TERMS = {
 def descriptions_agree(
     field: Metadata, table: str, name: str, purpose: str = "", description: str = ""
 ) -> bool:
-    # 缺失描述不否定联合标识，但不能仅凭描述包含关键词就认定一致。
+    # 缺失描述不否定联合标识，但不能仅凭描述包含关键词就认定一致
     return term_key(field.tableNote) in {"", "无", term_key(table), term_key(purpose)} and term_key(
         field.note
     ) in {"", "无", term_key(name), term_key(description), term_key(f"{table}-{name}")}
