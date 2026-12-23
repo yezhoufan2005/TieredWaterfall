@@ -335,8 +335,9 @@ def test_loaded_catalog_review_snapshot_and_export(tmp_path):
         sheet = load_workbook(BytesIO(client.get("/api/tasks/1/export").content)).active
         assert (
             sheet["K2"].value is None
-            and sheet["Q2"].value == "水位"
-            and "示例行" in sheet["R2"].value
+            and sheet["N2"].value == "同名候选"
+            and sheet["R2"].value == "水位"
+            and "示例行" in sheet["S2"].value
         )
         assert (
             client.post("/api/tasks", json={"name": "样例", "fields": fields, "demo": True}).json()[

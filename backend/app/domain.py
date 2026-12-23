@@ -4,7 +4,7 @@ import unicodedata
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, computed_field
 
 CELL_TEXT = r"^[^\x00-\x08\x0b\x0c\x0e-\x1f\uFFFE\uFFFF]*$"
 Required = Annotated[
@@ -102,6 +102,20 @@ class RecordRow(Metadata):
     result: Candidate | None
     status: Literal["待确认", "待复核", "已匹配", "已复核"]
     history: list[Review]
+
+    @computed_field
+    @property
+    def reason(self) -> Literal["", "仅标准参考", "同名候选", "多条规则", "无适用规则"]:
+        # 由候选推导，旧任务快照无需迁移。仅待复核行有原因，写库时排除
+        if self.status != "待复核":
+            return ""
+        if not self.candidates:
+            return "无适用规则"
+        if self.relatedTerm:
+            return "同名候选"
+        if all(c.reference for c in self.candidates):
+            return "仅标准参考"
+        return "多条规则"
 
 
 def term_key(value: str) -> str:

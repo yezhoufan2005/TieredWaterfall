@@ -2,10 +2,11 @@ import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 from struct import error as StructError
+from typing import Annotated
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile
 
-from fastapi import FastAPI, HTTPException, Response, UploadFile
+from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from xlrd import XLRDError
@@ -13,7 +14,7 @@ from xlrd.compdoc import CompDocError
 
 from .catalog import CATALOG, REFERENCES
 from .domain import Catalog, Metadata, RecordRow, Required, ReviewRequest
-from .store import Conflict, Store, Task
+from .store import Conflict, Store, Task, TaskSummary
 from .workbooks import MAX_BYTES, MAX_ROWS, Preview, export_excel, preview_excel
 
 
@@ -73,6 +74,10 @@ def create_app(database: Path, catalog_path: Path | None = None) -> FastAPI:
             return app.state.store.create(request.name, request.fields, catalog)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/tasks")
+    def list_tasks(limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[TaskSummary]:
+        return app.state.store.list(limit)
 
     @app.get("/api/tasks/latest")
     def latest() -> Task | None:

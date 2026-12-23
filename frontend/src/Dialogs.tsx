@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Button, Input, Modal, Pagination, Segmented } from 'antd'
 import { Download, FileSpreadsheet, Search, Upload } from 'lucide-react'
 import { columns, download, parseInput } from './csv'
-import { previewExcel, type Field, type RecordRow, type Review, type Rules, type Task } from './api'
+import { listTasks, previewExcel, type Field, type RecordRow, type Review, type Rules, type Task, type TaskSummary } from './api'
 import { samples } from './samples'
 
 type Closable = { close: () => void }
@@ -145,5 +145,27 @@ export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalo
     <div className="catalog-tools"><small>共 {matches.length} 条</small>
       <Pagination simple hideOnSinglePage pageSize={size} current={page} total={matches.length} onChange={setPage}/>
     </div>
+  </Modal>
+}
+
+const order = ['待确认', '待复核', '已匹配', '已复核']
+
+export function TaskDialog({ close, current }: Closable & {current: number}) {
+  const [tasks, setTasks] = useState<TaskSummary[]>()
+  const [error, setError] = useState('')
+  useEffect(() => { listTasks().then(setTasks).catch(e => setError(e.message)) }, [])
+  const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
+  return <Modal open title="历史任务" onCancel={close} width={760} footer={null}>
+    <p className="muted">任务保存在本机数据库，打开后沿用创建时的目录版本和复核记录</p>
+    {error ? <p className="error" role="alert">{error}</p> : !tasks ? <p className="empty">正在载入…</p> : <div className="preview">
+      <table aria-label="历史任务"><thead><tr><th>任务</th><th>目录版本</th><th>字段与状态</th><th></th></tr></thead>
+        <tbody>{tasks.map(item => <tr key={item.id}>
+          <td><b>#{item.id} {item.name}</b><br/><small>{item.createdAt ? time.format(new Date(item.createdAt)) : '创建时间未记录'}</small></td>
+          <td><small className="code">{item.catalogVersion}</small></td>
+          <td>{item.rows} 个<br/><small>{order.filter(name => item.statuses[name]).map(name => `${name} ${item.statuses[name]}`).join(' · ')}</small></td>
+          <td>{item.id === current ? <small>当前任务</small> : <Button size="small" href={`?task=${item.id}`}>打开</Button>}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>}
   </Modal>
 }

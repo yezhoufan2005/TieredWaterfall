@@ -1,3 +1,4 @@
+import json
 from io import BytesIO
 
 import pytest
@@ -102,6 +103,7 @@ def test_xlsx_preview_export_and_literal_formula(client):
     result = load_workbook(BytesIO(exported.content)).active
     assert result["A2"].value == 3 and result["G2"].value == "含沙量表-含沙量"
     assert result["J2"].value == 2 and result["L2"].value is None
+    assert result["M2"].value == "待复核" and result["N2"].value == "仅标准参考"
     assert result["E3"].data_type == "s" and result["E3"].value == "=1+1"
 
 
@@ -113,3 +115,67 @@ def test_corrupt_excel_is_not_accepted(client, suffix):
         ).status_code
         == 422
     )
+
+
+def test_task_list_shares_catalog_snapshot(client):
+    first = create(client, [field(2, "ST_RIVER_R", "Z"), field(3, "UNKNOWN", "X")])
+    second = create(client, [field(2, "ST_SED_R", "S")])
+    listed = client.get("/api/tasks", params={"limit": 5}).json()
+    assert [item["id"] for item in listed] == [second["id"], first["id"]]
+    assert listed[1]["rows"] == 2 and listed[1]["statuses"] == {"待复核": 1, "待确认": 1}
+    assert listed[0]["catalogVersion"] == "reference-v1" and listed[0]["createdAt"]
+    assert client.get("/api/tasks", params={"limit": 0}).status_code == 422
+    store = client.app.state.store
+    with store.engine.connect() as conn:
+        assert len(conn.execute(store.catalogs.select()).all()) == 1
+
+
+def test_review_reason_is_derived_not_stored(client):
+    task = create(client, [field(2, "ST_RIVER_R", "Z"), field(3, "UNKNOWN", "X")])
+    reference, missing = task["rows"]
+    assert reference["reason"] == "仅标准参考" and missing["reason"] == ""
+    store = client.app.state.store
+    with store.engine.connect() as conn:
+        payloads = conn.scalars(store.records.select().with_only_columns(store.records.c.payload))
+        assert all("reason" not in item for item in payloads)
+
+
+def test_migration_keeps_existing_tasks(tmp_path):
+    import sqlalchemy as sa
+    from alembic import command
+    from alembic.config import Config
+
+    from backend.app.catalog import REFERENCES
+    from backend.app.store import Store
+
+    path = tmp_path / "old.db"
+    engine = sa.create_engine(f"sqlite:///{path}")
+    config = Config()
+    config.set_main_option("script_location", "backend/migrations")
+    with engine.begin() as connection:
+        config.attributes["connection"] = connection
+        command.upgrade(config, "0001_tasks")
+        snapshot = REFERENCES.model_dump(mode="json")
+        for task_id in (1, 2):
+            connection.execute(
+                sa.text("INSERT INTO tasks (id, name, catalog) VALUES (:id, '旧任务', :catalog)"),
+                {"id": task_id, "catalog": json.dumps(snapshot, ensure_ascii=False)},
+            )
+    engine.dispose()
+    store = Store(path)
+    assert store.get(1).catalog == REFERENCES
+    summary = store.list(5)
+    assert [item.id for item in summary] == [2, 1] and summary[0].createdAt is None
+    with store.engine.connect() as conn:
+        assert len(conn.execute(store.catalogs.select()).all()) == 1
+    store.engine.dispose()
+
+
+def test_full_regression_reports_coverage(tmp_path):
+    from scripts.regress_full import regress
+
+    fields = [field(2, "ST_RIVER_R", "Z"), field(3, "UNKNOWN", "X"), field(4, "ST_SED_R", "S")]
+    result = regress(fields, None, tmp_path / "regress.db")
+    assert result["rows"] == 3 and result["problems"] == []
+    assert result["statuses"] == {"待复核": 2, "待确认": 1}
+    assert result["reasons"] == {"仅标准参考": 2}
