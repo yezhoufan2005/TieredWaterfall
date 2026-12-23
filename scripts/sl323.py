@@ -135,13 +135,17 @@ def parse_standard(pages: dict) -> tuple[dict[str, StandardField], list[dict]]:
                 issues.append(f"{location} 附录 B 同码异名：{codes[code][1]} / {name}")
             caution = ""
             index_unit = comparable_unit(codes[code][4])
-            # 附录 B 是全书索引，漏列单位不与正文矛盾，类型仍须一致
-            if term_key(kind) != term_key(codes[code][3]) or (
+            differs = term_key(kind) != term_key(codes[code][3]) or (
                 index_unit and comparable_unit(unit) != index_unit
-            ):
+            )
+            # 附录 B 每个标识只列一次，字段索引指向首次定义的表。指向其他表时只描述那张表
+            if differs and codes[code][6] != tables[table][3]:
+                issues.append(f"{location} 附录 B 条目属于 {codes[code][6]}，类型或单位按本表正文")
+            elif differs:
                 caution = "正文与附录 B 的类型或单位不同，需核对原表"
                 issues.append(f"{location} {caution}")
             elif unit and not index_unit:
+                # 附录 B 是全书索引，漏列单位不与正文矛盾
                 issues.append(f"{location} 附录 B 未列计量单位")
             fields[key] = StandardField(
                 tableName=title,
