@@ -34,6 +34,8 @@ API 文档在 http://127.0.0.1:8000/docs 。后端接口改变时运行 `pnpm --
 
 本地检查：`pnpm --dir frontend lint`、`pnpm --dir frontend test`、`pnpm --dir frontend build`。构建包含 TypeScript 严格类型检查。
 
+模型建议需要在仓库根目录建 `.env`（参照 [.env.example](.env.example)，已被 Git 忽略），填写 `TW_MODEL_BASE_URL`、`TW_MODEL_API_KEY`、`TW_MODEL_NAME`，重启后端。工作台“模型建议”可批量生成、设置外发模式和 token 预算、批量采纳审查通过的建议，详见 [ADR 0004](docs/adr/0004-model-assist.md)。未配置时其余功能照常使用。
+
 工作台右上角“演示引导”用合成样例逐步讲解判定流程，适合答辩演示；底栏键盘图标或按 `?` 查看核对快捷键。
 
 使用本机 Chrome 执行 `pnpm --dir frontend e2e`，默认连接 8080 端口，可通过 `TW_BASE_URL` 指定独立测试实例。测试会新建合成任务，避免指向日常数据库。CI 启动隔离的 Compose 服务并验证契约、复核持久化和下载。

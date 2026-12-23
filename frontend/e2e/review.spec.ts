@@ -101,3 +101,30 @@ test('演示引导逐步定位样例，快捷键复核后保留筛选并转到�
   await page.keyboard.press('k')
   await expect(detail.locator('h3')).not.toHaveText(next)
 })
+
+test('模型设置切换外发模式并保存，详情预览按模式列出外发证据，不发起模型调用', async ({ page, request }) => {
+  const fields = [{ id: 2, table: 'ST_RIVER_R', code: 'Z', tableNote: '合成表描述', note: '合成字段描述' }]
+  const created = await request.post('/api/tasks', { data: { name: '外发预览', fields } })
+  const { id } = await created.json()
+  const original = (await (await request.get('/api/model')).json()).settings
+  try {
+    await page.goto(`/?task=${id}`)
+    const detail = page.getByRole('complementary', { name: '字段详情' })
+    const sent = detail.locator('details', { hasText: '按当前外发模式将发送的字段证据' })
+    await sent.locator('summary').click()
+    await expect(sent).toContainText('字段描述「合成字段描述」')
+    await page.getByRole('button', { name: /模型建议/ }).click()
+    const dialog = page.getByRole('dialog')
+    await dialog.getByText('严格', { exact: true }).click()
+    await expect(dialog.locator('.rules')).toContainText('不发送输入的表描述')
+    await dialog.getByRole('button', { name: '保存设置' }).click()
+    await expect(dialog.getByRole('button', { name: '保存设置' })).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await page.reload()
+    await sent.locator('summary').click()
+    await expect(sent).toContainText('字段标识 Z')
+    await expect(sent).not.toContainText('合成字段描述')
+  } finally {
+    await request.put('/api/model/settings', { data: original })
+  }
+})

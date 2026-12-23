@@ -91,6 +91,8 @@ class Review(BaseModel):
     reason: str
     choice: Candidate | None
     time: datetime
+    # 采纳模型建议时记录模型和提示版本，人工自行判断时为空
+    adopted: str = ""
 
 
 class RecordRow(Metadata):
@@ -169,22 +171,40 @@ def decide(
     )
 
 
-def revise(row: RecordRow, request: ReviewRequest, catalog: Catalog) -> RecordRow:
-    choice = None
-    if request.choice is not None:
+def revise(
+    row: RecordRow,
+    request: ReviewRequest,
+    catalog: Catalog,
+    proposed: Candidate | None = None,
+    adopted: str = "",
+) -> RecordRow:
+    """人工复核。proposed 是人工采纳的模型分类分级建议，不在候选中时由调用方传入"""
+    choice = proposed
+    if proposed is not None:
+        if request.term != row.term:
+            raise ValueError("建议不属于当前术语")
+    elif request.choice is not None:
         if request.term != row.term or request.choice >= len(row.candidates):
             raise ValueError("候选不属于当前术语")
         choice = row.candidates[request.choice]
     elif request.term == row.term:
         raise ValueError("请选择候选或修改术语")
     review = Review(
-        term=request.term, reason=request.reason.strip(), choice=choice, time=datetime.now(UTC)
+        term=request.term,
+        reason=request.reason.strip(),
+        choice=choice,
+        time=datetime.now(UTC),
+        adopted=adopted,
     )
     field = Metadata.model_validate(row.model_dump(include=set(Metadata.model_fields)))
     return decide(
         field,
         row.original,
-        row.termSource if choice else "人工修正",
+        row.termSource
+        if choice
+        else f"人工采纳模型术语建议 · {adopted}"
+        if adopted
+        else "人工修正",
         catalog,
         [*row.history, review],
         row.relatedTerm if choice else "",

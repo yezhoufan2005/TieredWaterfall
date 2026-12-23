@@ -26,12 +26,18 @@ export function parseInput(csv: string) {
   return { fields, ignored: headers.filter(name => !columns.includes(name)) }
 }
 
+// 复核说明附带采纳的模型和提示版本，与后端 XLSX 导出一致
+const note = ({ history }: RecordRow) => {
+  const last = history.at(-1)
+  return last && (last.adopted ? `${last.reason}（采纳模型建议 · ${last.adopted}）` : last.reason)
+}
+
 export function exportCsv(rows: RecordRow[], version: string) {
   const data = rows.map(row => {
     const { term, status, result } = row
     return [row.id, row.table, row.tableNote, row.code, row.note, term, result?.path,
       result?.reference ? result.grade : '', result && !result.reference ? result.grade : '',
-      status === '已复核' ? result?.grade : '', status, row.reason, result?.source, row.history.at(-1)?.reason,
+      status === '已复核' ? result?.grade : '', status, row.reason, result?.source, note(row),
       version, row.original, row.termSource, row.relatedTerm,
       row.candidates.map(c => `${c.path} · ${c.grade} 级 · ${c.source}`).join('\n')]
   })

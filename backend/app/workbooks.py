@@ -73,6 +73,14 @@ def preview_excel(content: bytes, suffix: str) -> Preview:
         workbook.close()
 
 
+def review_note(row: RecordRow) -> str | None:
+    # 复核说明附带采纳的模型和提示版本，区分人工判断与采纳模型建议
+    if not row.history:
+        return None
+    last = row.history[-1]
+    return f"{last.reason}（采纳模型建议 · {last.adopted}）" if last.adopted else last.reason
+
+
 def export_excel(rows: list[RecordRow], version: str) -> bytes:
     book = Workbook()
     sheet = book.active
@@ -117,7 +125,7 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
                 row.status,
                 row.reason or None,
                 result.source if result else None,
-                row.history[-1].reason if row.history else None,
+                review_note(row),
                 version,
                 row.relatedTerm,
                 "\n".join(f"{c.path} · {c.grade} 级 · {c.source}" for c in row.candidates),

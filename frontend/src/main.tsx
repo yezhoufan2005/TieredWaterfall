@@ -2,12 +2,16 @@ import { StrictMode, useRef, useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button, ConfigProvider, Input, Modal, Pagination, Tooltip, message } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import { BookOpen, Download, FileSpreadsheet, History, Keyboard, PanelRight, Presentation, Search, Upload, Waves } from 'lucide-react'
+import { Bot, BookOpen, Download, FileSpreadsheet, History, Keyboard, PanelRight, Presentation, Search, Upload, Waves } from 'lucide-react'
 import { Details, Status } from './Details'
 import { ImportDialog, ReviewDialog, RuleDialog, TaskDialog } from './Dialogs'
-import { createTask, openTask, review, type Field, type RecordRow, type Review, type Task } from './api'
+import {
+  adopt, adoptBatch, cancelRun, createTask, getModel, getTask, openTask, review, runStatus, startRun,
+  type Field, type RecordRow, type Review, type RunState, type Task,
+} from './api'
 import { download, exportCsv } from './csv'
 import { Guide, steps } from './Guide'
+import { AdoptDialog, ModelDialog, SuggestionView, passed } from './Model'
 import { samples } from './samples'
 import './style.css'
 
@@ -16,7 +20,7 @@ type Filter = typeof filters[number]
 // 待复核按原因细分：参考值待核实、同名或多条规则待消歧、规则库无条目待补充依据
 const reasons = ['全部原因', '仅标准参考', '同名候选', '多条规则', '无适用规则'] as const
 type Reason = typeof reasons[number]
-type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export' | 'tasks' | 'keys'
+type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export' | 'tasks' | 'keys' | 'model' | 'adopt'
 // 全量 1,272 行一次渲染时切换筛选约 0.3 秒，分页后保持即时响应
 const PAGE_SIZE = 100
 const shortcuts = [
@@ -66,6 +70,8 @@ function Workbench({ initial }: {initial: Task}) {
   })
   const [showDetail, setShowDetail] = useState(false)
   const [dialog, setDialog] = useState<Dialog>()
+  const [run, setRun] = useState<RunState | null>(null)
+  const [configured, setConfigured] = useState(false)
   const [toast, context] = message.useMessage()
   const list = useRef<HTMLDivElement>(null)
   const query = search.trim().toLowerCase()
@@ -96,6 +102,27 @@ function Workbench({ initial }: {initial: Task}) {
     if (guide !== null) next.set('guide', String(guide))
     history.replaceState(null, '', `?${next}`)
   }, [task.id, filter, reason, search, current, active, guide])
+
+  useEffect(() => { getModel().then(s => setConfigured(s.configured)).catch(() => setConfigured(false)) }, [])
+
+  // 运行中每 2 秒刷新进度，完成数变化时重新载入任务以取得新建议
+  const running = run?.status === '运行中'
+  const progress = run ? run.done + run.skipped : 0
+  useEffect(() => {
+    let stopped = false
+    runStatus(task.id).then(state => { if (!stopped) setRun(state) }).catch(() => {})
+    return () => { stopped = true }
+  }, [task.id])
+  useEffect(() => {
+    if (!running) return
+    const timer = setTimeout(() => runStatus(task.id).then(setRun).catch(() => {}), 2000)
+    return () => clearTimeout(timer)
+  }, [task.id, running, run])
+  useEffect(() => {
+    if (!run || run.taskId !== task.id) return
+    getTask(task.id).then(fresh => setTask(old => old.id === fresh.id ? {...old, rows: fresh.rows, suggestions: fresh.suggestions} : old))
+      .catch(() => {})
+  }, [task.id, progress, run?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 首次进入时把恢复的选中行滚到可见处
   useEffect(() => {
@@ -184,15 +211,45 @@ function Workbench({ initial }: {initial: Task}) {
     }
   }
 
-  async function save(change: Review) {
-    const updated = await review(task.id, active.id, change)
+  async function generate(ids: number[] | null, retry: boolean) {
+    setBusy(true)
+    try {
+      setRun(await startRun(task.id, ids, retry))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '请求失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function stop() {
+    try {
+      await cancelRun(task.id)
+      setRun(await runStatus(task.id))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : '请求失败')
+    }
+  }
+
+  async function batch(ids: number[], reason: string) {
+    const { adopted, skipped } = await adoptBatch(task.id, ids, reason)
+    const changed = new Map(adopted.map(r => [r.id, r]))
+    setTask({...task, rows: rows.map(r => changed.get(r.id) ?? r)})
+    const left = Object.keys(skipped).length
+    toast.success(`已采纳 ${adopted.length} 条${left ? `，${left} 条未采纳：${[...new Set(Object.values(skipped))].join('、')}` : ''}`)
+  }
+
+  async function save(change: Review, adoptReason?: string) {
+    const updated = adoptReason === undefined
+      ? await review(task.id, active.id, change)
+      : await adopt(task.id, active.id, active.history.length, adoptReason)
     setTask({...task, rows: rows.map(r => r.id === active.id ? updated : r)})
     // 保留筛选和页码。复核后不再符合当前筛选时转到原位置的下一条，便于逐条处理
     const leaves = (filter !== '全部字段' && updated.status !== filter)
       || (filter === '待复核' && reason !== '全部原因' && updated.reason !== reason) || !matches(updated)
     const next = leaves ? visible[position + 1] ?? visible[position - 1] : updated
     setSelected(next?.id ?? -1)
-    const saved = change.choice != null ? '已保存复核结论' : '术语已更新，分类分级已重新判定'
+    const saved = updated.status === '已复核' ? '已保存复核结论' : '术语已更新，分类分级已重新判定'
     toast.success(leaves ? `${saved}，该字段已移出当前筛选` : saved)
     requestAnimationFrame(() => {
       document.querySelector('.detail-body')?.scrollTo(0, 0)
@@ -239,6 +296,8 @@ function Workbench({ initial }: {initial: Task}) {
       <div className="task-label"><h1>字段核对</h1><span title={filename}><FileSpreadsheet size={16}/>{filename || '雨水情 · 合成样例'}</span></div>
       <div className="actions">
         <Button icon={<Presentation size={15}/>} disabled={busy} onClick={() => startGuide()}>演示引导</Button>
+        <Button icon={<Bot size={15}/>} onClick={() => setDialog('model')}>
+          模型建议{running ? ` ${progress}/${run.total}` : passed(task).length ? ` · ${passed(task).length} 条可采纳` : ''}</Button>
         <Button icon={<History size={15}/>} onClick={() => setDialog('tasks')}>历史任务</Button>
         <Button icon={<Upload size={15}/>} onClick={() => setDialog('import')}>导入清单</Button>
         <Button type="primary" icon={<Download size={16}/>} onClick={() => setDialog('export')}>导出结果</Button>
@@ -292,12 +351,19 @@ function Workbench({ initial }: {initial: Task}) {
       {active ? <Details row={active} position={position} total={visible.length}
         standard={task.catalog.fields?.[`${active.table}.${active.code}`.toUpperCase()]}
         back={() => { setShowDetail(false); focusRow(active.id) }} move={offset => select(visible[position + offset].id)}
-        review={edit => setDialog(edit ? 'edit' : 'review')}/>
+        review={edit => setDialog(edit ? 'edit' : 'review')}
+        model={<SuggestionView key={active.id} task={task} row={active} suggestion={task.suggestions?.[active.id]}
+          configured={configured} running={running || busy} generate={() => generate([active.id], true)}
+          adopt={() => setDialog('adopt')}/>}/>
         : <aside className="details empty">未选择字段</aside>}
     </main>
     {dialog === 'import' && <ImportDialog busy={busy} close={close} load={(fields, name) => submit(async () => { await load(fields, name) })}/>}
     {dialog === 'terms' && <RuleDialog catalog={task.catalog} close={close}/>}
     {dialog === 'tasks' && <TaskDialog current={task.id} close={close}/>}
+    {dialog === 'model' && <ModelDialog task={task} run={run} busy={busy} close={close}
+      start={(ids, retry) => void generate(ids, retry)} cancel={() => void stop()} batch={(ids, reason) => submit(() => batch(ids, reason))}/>}
+    {active && dialog === 'adopt' && task.suggestions?.[active.id] && <AdoptDialog row={active} suggestion={task.suggestions[active.id]}
+      busy={busy} close={close} save={reason => submit(() => save({version: active.history.length, term: active.term, reason}, reason))}/>}
     {active && (dialog === 'edit' || dialog === 'review') && <ReviewDialog rules={rules} busy={busy} row={active} close={close} edit={dialog === 'edit'} save={change => submit(() => save(change))}/>}
     <Modal title="快捷键" open={dialog === 'keys'} onCancel={close} footer={null} width={420}>
       <p className="muted">在清单或详情中使用，输入框内不生效</p>
