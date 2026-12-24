@@ -1,3 +1,5 @@
+"""留出集冻结：按来源表分组切分，合成元数据，不读取人工标签"""
+
 import pytest
 
 from scripts.freeze_evaluation_split import make_split

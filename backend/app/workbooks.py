@@ -1,4 +1,8 @@
-"""只提取表结构，预览和导出均不保存上传文件"""
+"""工作簿读写：从上传的 XLS/XLSX 提取四列字段元数据，把任务结果导出为 XLSX
+
+只读表名、表描述、字段名、字段描述四列，其余列列为不参与判断。预览和导出都在内存中完成，
+不保存上传文件
+"""
 
 from collections.abc import Iterator, Sequence
 from io import BytesIO

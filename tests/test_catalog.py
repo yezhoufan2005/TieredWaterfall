@@ -1,3 +1,5 @@
+"""目录构建与规则判定：合成标准页和规则表，不读取真实材料"""
+
 import hashlib
 import json
 from io import BytesIO
@@ -19,7 +21,7 @@ from backend.app.domain import (
 )
 from scripts.audit_materials import RULE_COLUMNS
 from scripts.build_catalog import (
-    HYDROLOGY_TABLES,
+    TABLE_PATHS,
     apply_published_review,
     import_rules,
     load_references,
@@ -47,12 +49,38 @@ def test_rule_index_retains_rows_and_distinct_grades(tmp_path):
         ("A-水位", "3级", "甲", "乙"),
         ("A-水位", "2级", "甲", "丙"),
     )
-    rules, originals = import_rules(path)
-    assert list(originals) == [3, 5, 6, 7]
+    rules, originals, raised = import_rules(path)
+    assert list(originals) == [3, 5, 6, 7] and not raised
     first, second, third = rules["A-水位"]
     assert "第 3 行「Ａ — 水位」" in first.source and "第 5 行" in first.source
     assert first.path == second.path != third.path
     assert first.grade != second.grade
+
+
+def test_rule_paths_follow_standard_and_grades_respect_minimums(tmp_path):
+    path = tmp_path / "rules.xlsx"
+    workbook(
+        path,
+        ("堤防名称", "2级", "基础数据", "水利工程", "堤防"),
+        ("堤防长度", "2级", "基础数据", "水利工程", "堤防"),
+        ("堤防长度", "3级", "基础数据", "水利工程", "堤防"),
+        ("站址", "3级", "基础数据", "监测站(点)", "水文测站"),
+        ("会议纪要", "2级", "行政管理数据", "综合办公", "会议"),
+    )
+    # 不给最低参考时只统一写法，级别保持原值
+    rules, _, raised = import_rules(path)
+    assert rules["堤防名称"][0].path == "水利基础数据 / 水利工程 / 堤防"
+    assert rules["堤防名称"][0].grade == 2 and not raised
+    assert rules["站址"][0].path == "水利基础数据 / 监测站（点） / 水文测站"
+    assert rules["会议纪要"][0].path == "管理数据 / 综合办公 / 会议"
+    minimums = {"水利基础数据 / 水利工程 / 堤防": 3}
+    rules, _, raised = import_rules(path, minimums)
+    assert [item["row"] for item in raised] == [3, 4]
+    assert rules["堤防名称"][0].grade == 3 and "原 2 级" in rules["堤防名称"][0].source
+    assert "按标准取 3 级" in rules["堤防名称"][0].source
+    # 提级后路径与级别相同的规则行合并为一条候选，来源逐行保留
+    (merged,) = rules["堤防长度"]
+    assert "第 4 行「堤防长度」原 2 级；第 5 行「堤防长度」 · " in merged.source
 
 
 @pytest.mark.parametrize(
@@ -254,21 +282,15 @@ def test_field_index_maps_undefined_fields_to_first_definition():
 
 
 def test_table_references_follow_standard_chapters():
-    key = "SLT864-2026-A1-WATER-HYDROLOGY-FORECAST"
-    chapter, _, names = HYDROLOGY_TABLES[key]
+    path = "水利业务数据 / 水文 / 整编"
+    chapter, _, names = TABLE_PATHS[path]
     tables = [{"table": name, "chapter": f"{chapter}.1"} for name in names]
-    entry = {
-        "id": key,
-        "path": "业务 / 水文 / 预报",
-        "minimumGrade": 3,
-        "note": "",
-        "source": "A.1",
-    }
+    entry = {"id": "A1-048", "path": path, "minimumGrade": 3, "note": "", "source": "A.1"}
     stages = table_references(tables, [entry])
     assert set(stages) == names and all(c.reference and c.grade == 3 for c in stages.values())
     # 未录入参考条目时不生成，表所在章节变化时停止构建
     assert table_references(tables, []) == {}
-    tables[0]["chapter"] = "8.1"
+    tables[0]["chapter"] = "6.1"
     with pytest.raises(ValueError, match="业务环节"):
         table_references(tables, [entry])
 

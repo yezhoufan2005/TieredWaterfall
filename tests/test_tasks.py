@@ -1,3 +1,5 @@
+"""任务接口：导入、复核、版本冲突、导出、迁移与重启恢复，使用内置目录和合成数据"""
+
 import json
 from io import BytesIO
 

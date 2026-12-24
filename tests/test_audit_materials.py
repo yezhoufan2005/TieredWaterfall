@@ -1,3 +1,5 @@
+"""材料基线审计：合成工作簿，校验聚合基线、评分口径和表头检查，不读取真实材料"""
+
 import pytest
 from openpyxl import Workbook
 

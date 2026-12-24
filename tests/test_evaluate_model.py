@@ -72,6 +72,9 @@ def test_path_key_and_sample():
     assert path_key("基础数据 / 监测站(点) / 水文测站", True) == path_key(
         "水利基础数据-监测站 (点)-水文测站"
     )
+    assert path_key("行政管理数据-监督-质量监督", True) == path_key(
+        "管理数据 / 监督 / 质量监督", True
+    )
     data = catalog()
     rows = record_rows(SOURCE, SOURCE, data)
     assert [r.id for r in sample(rows, 1)] == [2, 3]

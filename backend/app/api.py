@@ -1,3 +1,9 @@
+"""HTTP 接口：导入预览、任务、人工复核、模型建议与采纳、导出
+
+只做请求校验和调用编排，判定在 catalog 与 domain，持久化在 store，模型调用在 runner。
+任务创建时绑定当前目录快照，之后的判定和复核都使用该快照
+"""
+
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
