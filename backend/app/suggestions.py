@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from .domain import CELL_TEXT, Grade, Metadata, Required
 
-PROMPT_VERSION = "assist-v3"
+PROMPT_VERSION = "assist-v4"
 
 # 提示要求理由不超过 200 字，上限留出余量，避免模型略超即整行失败
 Reason = Annotated[

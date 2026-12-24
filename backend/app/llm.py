@@ -16,6 +16,10 @@ class ModelError(Exception):
     """调用失败。message 面向用户，不含密钥和请求内容"""
 
 
+class ServiceError(ModelError):
+    """服务不可用、鉴权失败或重试后仍限流，与具体字段无关，批次应停止而不是逐行失败"""
+
+
 @dataclass(frozen=True)
 class Reply:
     content: str
@@ -70,7 +74,7 @@ class ChatClient:
         self.opener = build_opener(ProxyHandler(proxies))
 
     # 推理模型的思考过程也计入 max_tokens，上限过低时正文会被截断
-    def complete(self, system: str, user: str, max_tokens: int = 8000) -> Reply:
+    def complete(self, system: str, user: str, max_tokens: int = 16000) -> Reply:
         body = json.dumps(
             {
                 "model": self.config.model,
@@ -99,14 +103,20 @@ class ChatClient:
                     data = json.load(response)
                 break
             except HTTPError as error:
-                if error.code not in self.RETRY_STATUS or attempt == self.retries:
+                if error.code in (401, 403):
+                    raise ServiceError(
+                        f"模型服务拒绝访问（HTTP {error.code}），请检查密钥"
+                    ) from None
+                if error.code not in self.RETRY_STATUS:
                     raise ModelError(f"模型服务返回 HTTP {error.code}") from None
+                if attempt == self.retries:
+                    raise ServiceError(f"模型服务暂不可用（HTTP {error.code}）") from None
             except (URLError, TimeoutError, OSError) as error:
                 if attempt == self.retries:
                     reason = "超时" if isinstance(error, TimeoutError) else "网络不可用"
                     if "CERTIFICATE_VERIFY_FAILED" in str(error):
                         reason = "证书校验失败，请检查网络代理"
-                    raise ModelError(f"模型服务{reason}") from None
+                    raise ServiceError(f"模型服务{reason}") from None
             except json.JSONDecodeError:
                 raise ModelError("模型服务返回的不是 JSON") from None
             time.sleep(2**attempt)

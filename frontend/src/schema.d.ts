@@ -650,7 +650,7 @@ export interface components {
             disclosure: "宽松" | "严格";
             /**
              * Promptversion
-             * @default assist-v3
+             * @default assist-v4
              */
             promptVersion: string;
             /**
