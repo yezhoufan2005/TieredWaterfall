@@ -3,15 +3,16 @@
 import json
 import time
 from io import BytesIO
+from urllib.error import HTTPError, URLError
 
 import pytest
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from backend.app.api import create_app
-from backend.app.assist import Skip, field_evidence, suggest
+from backend.app.assist import Skip, allowed_paths, field_evidence, option_path, suggest
 from backend.app.domain import Candidate, Catalog, Metadata, StandardField, decide
-from backend.app.llm import ModelConfig, Reply
+from backend.app.llm import ChatClient, ModelConfig, ModelError, Reply, ServiceError
 from backend.app.runner import Runner
 from backend.app.suggestions import PROMPT_VERSION, ModelSettings
 
@@ -264,3 +265,79 @@ def test_outbound_preview_follows_disclosure(client):
     client.put("/api/model/settings", json={"disclosure": "严格"})
     assert client.get(url).status_code == 409
     assert client.get("/api/model").json()["configured"] is True
+
+
+def test_service_error_stops_batch(client):
+    task = make_task(client)
+
+    class Down:
+        def __init__(self, config):
+            pass
+
+        def complete(self, system, user):
+            raise ServiceError("模型服务网络不可用")
+
+    app = client.app
+    app.state.runner = Runner(app.state.store, app.state.runner.config, Down)
+    client.post(f"/api/tasks/{task['id']}/model", json={})
+    run = wait(client, task["id"])
+    assert run["status"] == "已中断" and "网络不可用" in run["message"]
+    # 不为任何行记录失败建议，恢复后重新发起即可继续
+    assert run["done"] == 0 and client.get(f"/api/tasks/{task['id']}").json()["suggestions"] == {}
+
+
+@pytest.mark.parametrize(
+    ("error", "kind", "text"),
+    [
+        (HTTPError("u", 401, "", {}, None), ServiceError, "请检查密钥"),
+        (HTTPError("u", 400, "", {}, None), ModelError, "HTTP 400"),
+        (HTTPError("u", 503, "", {}, None), ServiceError, "暂不可用"),
+        (URLError("refused"), ServiceError, "网络不可用"),
+        (TimeoutError(), ServiceError, "超时"),
+    ],
+)
+def test_client_error_kinds(monkeypatch, error, kind, text):
+    monkeypatch.setattr("backend.app.llm.time.sleep", lambda _: None)
+    chat = ChatClient(ModelConfig("https://example.invalid", "test-key", "fake-model"))
+    calls = []
+
+    def fail(request, timeout):
+        calls.append(request)
+        raise error
+
+    monkeypatch.setattr(chat.opener, "open", fail)
+    with pytest.raises(ModelError, match=text) as caught:
+        chat.complete("s", "u")
+    assert type(caught.value) is kind and "test-key" not in str(caught.value)
+    # 鉴权和请求格式错误不重试，其余重试到上限
+    assert len(calls) == (1 if getattr(error, "code", 0) in (400, 401) else 3)
+
+
+def test_allowed_paths_floor_and_usual_grade():
+    data = catalog()
+    data.rules["灌区面积"] = [Candidate(path="基础 / 工程 / 灌区", grade=3, source="规则 4")] * 2
+    paths = allowed_paths(data)
+    # 规则库出现最多的级别作常用级别，最低级别只来自标准参考
+    assert paths["基础 / 工程 / 灌区"] == (1, 3)
+    assert paths["业务 / 水文 / 实时"] == (2, 2)
+    assert option_path("基础 / 工程 / 灌区（最低 1 级）") == "基础 / 工程 / 灌区"
+    assert option_path("基础 / 工程 / 灌区 | 常用 3 级，最低 1 级") == "基础 / 工程 / 灌区"
+
+
+def test_bracketed_evidence_ids_are_accepted():
+    target = row()
+    script = Script(
+        classify=[
+            {
+                "path": "业务 / 水文 / 实时 | 常用 2 级，最低 2 级",
+                "grade": 2,
+                "classification_reason": "监测",
+                "grading_reason": "常用",
+                "evidence_ids": ["[S]", "[C1]"],
+            }
+        ],
+        assess=[{"status": "通过"}],
+    )
+    result = suggest(target, catalog(), [], ModelSettings(), script)
+    assert result.error == "" and result.proposal.evidence_ids == ["S", "C1"]
+    assert result.proposal.path == "业务 / 水文 / 实时"

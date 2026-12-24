@@ -6,13 +6,16 @@
 """
 
 import json
+import re
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import NamedTuple
 
 from pydantic import BaseModel, ValidationError
 
 from .domain import Catalog, RecordRow, term_key
-from .llm import ModelError, Reply
+from .llm import ModelError, Reply, ServiceError
 from .suggestions import (
     Assessment,
     Basis,
@@ -49,14 +52,41 @@ def standard_key(row: RecordRow, catalog: Catalog) -> str | None:
     return catalog.fieldIndex.get(row.code.upper())
 
 
-def allowed_paths(catalog: Catalog) -> dict[str, int]:
-    """可选分类路径及最低级别。规则库路径最低 1 级，SL/T 864 参考取其最低参考级别"""
-    paths = {c.path: 1 for options in catalog.rules.values() for c in options}
-    for item in catalog.standardReferences:
-        paths[item.path] = max(paths.get(item.path, 1), item.minimumGrade)
-    for c in catalog.tableReferences.values():
-        paths[c.path] = max(paths.get(c.path, 1), c.grade)
+class PathGrade(NamedTuple):
+    # 最低级别由程序强制；常用级别是缺少降级依据时的默认值，见 ADR 0004
+    minimum: int
+    usual: int
+
+
+def allowed_paths(catalog: Catalog) -> dict[str, PathGrade]:
+    """可选分类路径。最低级别取 SL/T 864 最低参考，无参考时为 1 级；
+    常用级别取规则库该路径出现最多的级别（并列取高），无规则时取最低级别
+    """
+    grades: dict[str, Counter[int]] = {}
+    for options in catalog.rules.values():
+        for c in options:
+            grades.setdefault(c.path, Counter())[c.grade] += 1
+    floors = dict.fromkeys(grades, 1)
+    references = [(i.path, i.minimumGrade) for i in catalog.standardReferences]
+    references += [(c.path, c.grade) for c in catalog.tableReferences.values()]
+    for path, grade in references:
+        floors[path] = max(floors.get(path, 1), grade)
+    paths = {}
+    for path, floor in floors.items():
+        counts = grades.get(path)
+        usual = max(counts, key=lambda g: (counts[g], g)) if counts else floor
+        paths[path] = PathGrade(floor, max(usual, floor))
     return dict(sorted(paths.items()))
+
+
+def option_path(text: str) -> str:
+    # 模型偶尔连同列表里的级别标注一起抄回路径
+    return re.sub(r"\s*[（(]?(常用|最低)\s*\d.*$", "", text.split("|")[0]).strip()
+
+
+def ids(proposal: Proposal | TermProposal) -> list[str]:
+    # 模型偶尔连同方括号写出证据编号，如 [C1]
+    return [i.strip("[] ") for i in proposal.evidence_ids]
 
 
 STRICT_RULES = (
@@ -151,8 +181,8 @@ class Assistant:
         system = (
             "你是水利数据分类分级的审查员。检查建议是否只依据给定证据、引用是否对应、口径是否正确、"
             f"理由是否成立。口径：{POLICY}。"
-            "字段元数据本身不含数据规模、精度、覆盖范围，级别不低于路径最低级别且证据中没有指向更高级别的"
-            "情形时，不因这些条件未知而判为人工复核，可在 feedback 中提示需核实。"
+            "字段元数据本身不含数据规模、精度、覆盖范围，缺少降级依据时取路径常用级别是约定做法，"
+            "不因这些条件未知而判为人工复核，可在 feedback 中提示需核实。"
             '只输出 JSON：{"status": "通过" | "修订" | "人工复核", '
             '"feedback": "未通过时的具体意见，不超过 200 字"}。'
             "证据不足以判断时选人工复核，有可改正的错误时选修订"
@@ -179,19 +209,26 @@ class Assistant:
         }[row.reason]
         system = (
             "你是水利数据分类分级助手，为一个字段给出分类路径和安全级别建议，供人工复核。"
-            f"口径：{POLICY}。path 必须从“可选分类路径”中原样选择；grade 为 1 至 5 的整数，"
-            "不得低于所选路径的最低级别；与某个候选一致时直接沿用该候选。"
+            f"口径：{POLICY}。path 必须从“可选分类路径”中原样选择，不含级别标注；"
+            "grade 为 1 至 5 的整数，不得低于所选路径的最低级别。"
+            "证据中没有可据以降级的要素时，取所选路径的常用级别；只有证据明确支持时才低于常用级别。"
+            "与某个候选一致时直接沿用该候选。"
             "分类理由和定级理由分开写，各不超过 200 字，"
             "evidence_ids 只能引用证据方括号中的编号。"
             '只输出 JSON：{"path": "", "grade": 2, "classification_reason": "", '
             '"grading_reason": "", "evidence_ids": [""]}'
         )
-        options = "\n".join(f"- {p}（最低 {g} 级）" for p, g in paths.items())
+        options = "\n".join(
+            f"- {p} | 常用 {g.usual} 级，最低 {g.minimum} 级" for p, g in paths.items()
+        )
         subject = f"情形：{situation}"
         user = f"{subject}\n\n证据：\n{render(evidence)}\n\n可选分类路径：\n{options}"
         feedback = ""
         for rounds in (1, 2):
             proposal = self.ask(Proposal, system, user + feedback)
+            proposal = proposal.model_copy(
+                update={"path": option_path(proposal.path), "evidence_ids": ids(proposal)}
+            )
             problem = self.check(proposal, evidence, paths)
             if problem:
                 # 结构合法但违反约束时带着具体问题重做一轮，仍不合格则判为失败
@@ -199,7 +236,12 @@ class Assistant:
                     raise OutputError(problem)
                 feedback = f"\n\n上一次输出有误：{problem}。请改正后重新输出"
                 continue
-            assessment = self.assess(evidence, subject, proposal)
+            grade = paths[proposal.path]
+            assessment = self.assess(
+                evidence,
+                f"{subject}\n所选路径常用 {grade.usual} 级，最低 {grade.minimum} 级",
+                proposal,
+            )
             if assessment.status != "修订" or rounds == 2:
                 break
             feedback = f"\n\n审查意见：{assessment.feedback}。请据此修订后重新输出"
@@ -214,11 +256,11 @@ class Assistant:
         return proposal, candidate, assessment, rounds
 
     @staticmethod
-    def check(proposal: Proposal, evidence: dict[str, str], paths: dict[str, int]) -> str:
+    def check(proposal: Proposal, evidence: dict[str, str], paths: dict[str, PathGrade]) -> str:
         if proposal.path not in paths:
             return f"路径「{proposal.path}」不在可选分类路径中"
-        if proposal.grade < paths[proposal.path]:
-            return f"级别低于该路径的最低 {paths[proposal.path]} 级"
+        if proposal.grade < paths[proposal.path].minimum:
+            return f"级别低于该路径的最低 {paths[proposal.path].minimum} 级"
         missing = set(proposal.evidence_ids) - evidence.keys()
         if missing:
             return f"引用了不存在的证据 {', '.join(sorted(missing))}"
@@ -248,6 +290,7 @@ class Assistant:
         )
         user = f"证据：\n{render(evidence)}"
         proposal = self.ask(TermProposal, system, user)
+        proposal = proposal.model_copy(update={"evidence_ids": ids(proposal)})
         if set(proposal.evidence_ids) - evidence.keys():
             raise OutputError("术语建议引用了不存在的证据")
         # 等价判断：规则库中有含义相同的术语时改用规则术语，便于第二阶段完整匹配
@@ -264,7 +307,7 @@ class Assistant:
             if judged.match and judged.match in options:
                 proposal = TermProposal(
                     term=judged.match,
-                    reason=f"{proposal.reason}；与规则库术语「{judged.match}」等价：{judged.reason}",
+                    reason=f"{proposal.reason}；与规则库术语「{judged.match}」等价：{judged.reason or ''}",
                     evidence_ids=proposal.evidence_ids,
                 )
         assessment = self.assess(evidence, "审查业务术语建议", proposal)
@@ -272,14 +315,17 @@ class Assistant:
 
 
 class Equivalence(BaseModel):
-    match: str
-    reason: str
+    # 无等价项时模型常输出 null 或省略理由，均视为不等价
+    match: str | None = None
+    reason: str | None = None
 
 
 def suggest(
     row: RecordRow, catalog: Catalog, rows: list[RecordRow], settings: ModelSettings, call: Call
 ) -> Suggestion:
-    """为一行生成建议。不需要或不允许外发时抛出 Skip，调用失败时写入 error 返回"""
+    """为一行生成建议。不需要或不允许外发时抛出 Skip，服务不可用时抛出 ServiceError，
+    其余调用失败写入 error 返回
+    """
     if row.status not in ("待确认", "待复核"):
         raise Skip("该行已有规则结论或人工结论")
     assistant = Assistant(call)
@@ -305,6 +351,8 @@ def suggest(
             model=assistant.model,
             tokens=assistant.tokens,
         )
+    except ServiceError:
+        raise
     except (ModelError, OutputError) as error:
         return Suggestion(**base, error=str(error), model=assistant.model, tokens=assistant.tokens)
 

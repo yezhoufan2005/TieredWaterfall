@@ -61,4 +61,4 @@ uv run --locked python -m scripts.audit_materials
 uv run --locked python -m scripts.regress_full
 ```
 
-前三项质量检查无需原始材料。后两项需要在本机 `materials/` 放置授权的原始工作簿，只读输入并输出聚合统计。`regress_full` 用临时库跑通 1,272 行建任务、重启恢复和导出，发现结果缺状态或计数不一致时以非零状态退出；加 `--baseline <上次输出>` 可列出各计数的变化。原始材料及 `.local/` 下的派生数据不入库。通过 GitHub Actions 的检查和可运行版本发布分别在相应阶段接入，请见路线图。
+前三项质量检查无需原始材料。后两项需要在本机 `materials/` 放置授权的原始工作簿，只读输入并输出聚合统计。`regress_full` 用临时库跑通 1,272 行建任务、重启恢复和导出，发现结果缺状态或计数不一致时以非零状态退出；加 `--baseline <上次输出>` 可列出各计数的变化。`python -m scripts.evaluate_model` 用开发集评估模型建议，会调用已配置的模型服务并消耗 token，方法和结果见[评估协议](docs/evaluation.md#模型建议开发集评估-v4)。原始材料及 `.local/` 下的派生数据不入库。通过 GitHub Actions 的检查和可运行版本发布分别在相应阶段接入，请见路线图。

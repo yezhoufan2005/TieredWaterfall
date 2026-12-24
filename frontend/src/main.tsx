@@ -118,6 +118,12 @@ function Workbench({ initial }: {initial: Task}) {
     const timer = setTimeout(() => runStatus(task.id).then(setRun).catch(() => {}), 2000)
     return () => clearTimeout(timer)
   }, [task.id, running, run])
+  // 批次因断网、鉴权或预算停止时提示原因，正常完成不打扰
+  const last = useRef(run?.status)
+  useEffect(() => {
+    if (last.current === '运行中' && run && ['已中断', '预算用尽'].includes(run.status)) toast.warning(run.message || `模型批次${run.status}`)
+    last.current = run?.status
+  }, [run, toast])
   useEffect(() => {
     if (!run || run.taskId !== task.id) return
     getTask(task.id).then(fresh => setTask(old => old.id === fresh.id ? {...old, rows: fresh.rows, suggestions: fresh.suggestions} : old))

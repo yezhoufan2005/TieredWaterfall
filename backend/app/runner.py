@@ -10,7 +10,7 @@ from datetime import datetime
 
 from .assist import Skip, suggest
 from .domain import Catalog, RecordRow
-from .llm import ChatClient, ModelConfig, Reply
+from .llm import ChatClient, ModelConfig, Reply, ServiceError
 from .store import RunState, Store
 from .suggestions import ModelSettings, Suggestion
 
@@ -146,6 +146,13 @@ class Runner:
                 with progress:
                     run.skipped += 1
                     run.message = str(skip)
+                return
+            except ServiceError as error:
+                # 断网、鉴权失败等与字段无关，停止整批，该行不记建议，重新发起时继续处理
+                with progress:
+                    if run.status == "运行中":
+                        run.status, run.message = "已中断", f"{error}，已停止批次"
+                stop.set()
                 return
             finally:
                 for record in calls:
