@@ -1,3 +1,5 @@
+"""模型建议契约：请求和输出的结构校验"""
+
 import pytest
 from pydantic import ValidationError
 

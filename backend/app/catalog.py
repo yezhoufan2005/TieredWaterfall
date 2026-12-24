@@ -1,4 +1,9 @@
-"""标准识别与演示对照隔离，分类只使用当前任务的目录"""
+"""规则判定：按 SL 323 识别业务术语，再按当前任务的目录查规则给出分类分级
+
+内置两份目录。REFERENCES 只含逐项核对过的 SL/T 864 最低参考，构建真实目录时附加；
+CATALOG 是演示用合成目录，路径按 SL/T 864 表 A.1 写法，规则与级别不代表真实规则库。
+判定只使用当前任务绑定的目录，演示目录不混入真实任务
+"""
 
 from .domain import Candidate, Catalog, Metadata, RecordRow, decide, term_key
 
@@ -20,22 +25,22 @@ CATALOG = Catalog(
         **REFERENCES.rules,
         "灌区名称": [
             Candidate(
-                path="基础数据 / 水利工程 / 灌区", grade=2, source="业务术语规则库 · 灌区名称"
+                path="水利基础数据 / 水利工程 / 灌区", grade=2, source="业务术语规则库 · 灌区名称"
             ),
             Candidate(
-                path="基础数据 / 其他管理对象 / 取用水户",
+                path="水利基础数据 / 其他管理对象 / 取用水户",
                 grade=3,
                 source="业务术语规则库 · 灌区名称",
             ),
         ],
         "测站名称": [
             Candidate(
-                path="水利基础数据 / 监测站（点） / 水文测站", grade=2, source="合成规则 · D01"
+                path="水利基础数据 / 监测站（点） / 水文测站", grade=3, source="合成规则 · D01"
             )
         ],
         "时段降水量": [Candidate(path=REALTIME.path, grade=2, source="合成规则 · D02")],
         "流域名称": [
-            Candidate(path="基础数据 / 江河湖泊 / 流域", grade=2, source="合成规则 · D03")
+            Candidate(path="水利基础数据 / 江河湖泊 / 流域", grade=2, source="合成规则 · D03")
         ],
         "日平均流量": [
             Candidate(path="水利业务数据 / 水文 / 整编", grade=3, source="合成规则 · D04")

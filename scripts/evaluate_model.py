@@ -23,8 +23,9 @@ from backend.app.suggestions import PROMPT_VERSION, ModelSettings
 from scripts.audit_materials import MANUAL_FILE, METADATA, comparison_key, manual_rows
 
 LABELS = ("业务术语", "分类", "分级")
-# 规则库一级类名与人工标签写法不同。映射只用于单列的诊断口径，未经确认，不作为论文主指标
-PREFIXES = {"基础数据": "水利基础数据", "业务数据": "水利业务数据"}
+# 映射口径：两侧一级类名按 SL/T 864 第 5.1 节统一后比较，人工标签沿用“行政管理数据”等旧称。
+# 只作单列的诊断口径，论文主指标仍按原文比较
+PREFIXES = {"基础数据": "水利基础数据", "业务数据": "水利业务数据", "行政管理数据": "管理数据"}
 
 
 def record_rows(source: dict[int, dict[str, str]], ids: Iterable[int], catalog: Catalog):

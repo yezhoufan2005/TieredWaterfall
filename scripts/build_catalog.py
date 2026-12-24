@@ -15,11 +15,13 @@ from scripts.sl323 import field_index, parse_standard, read_pages
 SLT864_FILE = "SLT864-2026水利数据分类分级规则.pdf"
 # 正式出版的扫描件，没有文本层，用于逐项核对可搜索版
 PUBLISHED_FILE = "实时雨水情数据库表结构与标识符.pdf"
-# SL/T 864 表 A.1 水文的示例为降水量、水面蒸发量、水位、流量、含沙量、泥沙颗粒级配、水温、
-# 冰情、气温、水生态、墒情和分析计算评价结果。只收录主要要素明确属于这些示例的表，
-# 子类取 SL 323 所在章：第 6 章实时信息类、第 7 章预报信息类。其余表的取舍见材料文档
-HYDROLOGY_TABLES = {
-    "SLT864-2026-A1-WATER-HYDROLOGY-REALTIME": (
+# 表级参考只说明表的业务环节，键为 SL/T 864 表 A.1 路径，值为 SL 323 所在章、来源说明和表集合
+# 水文子类按 SL 323 表 2 的表编号一级码区分：第 6 章实时信息类、第 7 章预报信息类。
+# 第 8 章统计信息类是多年同期均值和特征值系列，属 SL/T 864 第 3.8 节的衍生数据，
+# 不是实时、预报或预警，归整编。第 5 章只收录测站基本属性表，其字段与表 A.1 水文测站的示例一致。
+# 主要要素不在表 A.1 水文示例内或三级分类不唯一的表不收录，取舍见材料文档
+TABLE_PATHS = {
+    "水利业务数据 / 水文 / 实时": (
         "6",
         "第 6 章实时信息类表",
         {
@@ -31,17 +33,45 @@ HYDROLOGY_TABLES = {
             *("ST_QLICEINF_R", "ST_QTICEINF_R", "ST_SOIL_R"),
         },
     ),
-    "SLT864-2026-A1-WATER-HYDROLOGY-FORECAST": (
+    "水利业务数据 / 水文 / 预报": (
         "7",
         "第 7 章预报信息类表",
         {"ST_FORECAST_F", "ST_TDFR_F", "ST_ASTROTD_F", "ST_SEDFR_F", "ST_ICEFR_F"},
     ),
+    "水利业务数据 / 水文 / 整编": (
+        "8",
+        "第 8 章统计信息类表，多年统计系列按衍生数据归整编",
+        {
+            *("ST_PDDMYAV_S", "ST_PDMMYSQ_S", "ST_PDMMYAV_S"),
+            *("ST_RVDAYMYAV_S", "ST_RVDMMYSQ_S", "ST_RVDMMYAV_S"),
+            *("ST_RVDMEVSQ_S", "ST_RVYEVSQ_S", "ST_RSVRMYAV_S"),
+        },
+    ),
+    "水利基础数据 / 监测站（点） / 水文测站": ("5", "第 5 章测站基本属性表", {"ST_STBPRP_B"}),
 }
+# 规则库一级类沿用旧称，按 SL/T 864 第 5.1 节改为标准名称，原值保留在构建报告
+TOP_LEVELS = {"基础数据": "水利基础数据", "业务数据": "水利业务数据", "行政管理数据": "管理数据"}
+BRACKETS = str.maketrans("()", "（）")
 
 
-def import_rules(path: Path) -> tuple[dict[str, list[Candidate]], dict]:
+def standard_levels(levels: list[str]) -> tuple[str, ...]:
+    """统一为 SL/T 864 表 A.1 的写法：标准一级类名和全角括号"""
+    first, *rest = (level.strip().translate(BRACKETS) for level in levels)
+    return TOP_LEVELS.get(first, first), *rest
+
+
+def import_rules(
+    path: Path, minimums: dict[str, int] | None = None
+) -> tuple[dict[str, list[Candidate]], dict, list[dict]]:
+    """导入业务术语规则，路径按标准写法统一
+
+    给出 SL/T 864 最低参考时，低于最低级别的规则按标准提级，规则行与原级别记入冲突清单。
+    不传最低参考时保持规则库原级别，用于核对规则库基线
+    """
+    minimums = minimums or {}
     grouped = defaultdict(lambda: defaultdict(list))
     originals = {}
+    raised = []
     with xlsx_rows(path, "业务术语") as rows:
         for number, row in named_rows(rows, 2, RULE_COLUMNS):
             term = term_key(row["业务术语*"])
@@ -54,24 +84,34 @@ def import_rules(path: Path) -> tuple[dict[str, list[Candidate]], dict]:
             if row["动态分级(XXXX行)"]:
                 raise ValueError(f"规则库第 {number} 行包含尚未支持的动态分级")
             originals[number] = row
-            grouped[term][tuple(levels), int(grade[0])].append(number)
+            levels = standard_levels(levels)
+            grade = int(grade[0])
+            floor = minimums.get(" / ".join(levels), 0)
+            if grade < floor:
+                raised.append(
+                    {"row": number, "path": " / ".join(levels), "grade": grade, "minimum": floor}
+                )
+                grade = floor
+            grouped[term][levels, grade].append(number)
+    original = {item["row"]: item["grade"] for item in raised}
     rules = {}
     for term, outcomes in grouped.items():
         options = []
         for (levels, grade), numbers in outcomes.items():
-            sources = "；".join(f"第 {i} 行「{originals[i]['业务术语*']}」" for i in numbers)
+            sources = "；".join(
+                f"第 {i} 行「{originals[i]['业务术语*']}」"
+                + (f"原 {original[i]} 级" if i in original else "")
+                for i in numbers
+            )
             basis = "；".join(
                 dict.fromkeys(originals[i]["分级依据"] for i in numbers if originals[i]["分级依据"])
             )
-            options.append(
-                Candidate(
-                    path=" / ".join(levels),
-                    grade=grade,
-                    source=f"业务术语 · {sources} · {basis or '未填分级依据'}",
-                )
-            )
+            source = f"业务术语 · {sources} · {basis or '未填分级依据'}"
+            if any(i in original for i in numbers):
+                source += f" · 低于 SL/T 864 表 A.1 最低参考，按标准取 {grade} 级"
+            options.append(Candidate(path=" / ".join(levels), grade=grade, source=source))
         rules[term] = options
-    return rules, originals
+    return rules, originals, raised
 
 
 def bound_json(path: Path, source: Path, label: str) -> dict:
@@ -118,14 +158,14 @@ def apply_published_review(fields: dict, tables: list[dict], review: dict) -> No
 def table_references(tables: list[dict], references: list[dict]) -> dict[str, Candidate]:
     """按表所属业务环节生成 SL/T 864 最低参考，未录入对应参考条目时不生成"""
     chapters = {item["table"]: item["chapter"].split(".")[0] for item in tables}
-    entries = {item["id"]: item for item in references}
+    entries = {item["path"]: item for item in references}
     result = {}
-    for key, (chapter, label, names) in HYDROLOGY_TABLES.items():
-        if key not in entries:
+    for path, (chapter, label, names) in TABLE_PATHS.items():
+        if path not in entries:
             continue
         if any(chapters.get(name) != chapter for name in names):
             raise ValueError(f"业务环节映射与 SL 323 {label}不符")
-        item = entries[key]
+        item = entries[path]
         source = f"{item['source']} · 按所属表推定：SL 323—2011 {label}，未核对字段本身"
         for name in names:
             result[name] = Candidate(
@@ -154,27 +194,34 @@ def main() -> None:
     )
     if review:
         apply_published_review(fields, tables, review)
-    rules, originals = import_rules(excel)
+    raw, originals, _ = import_rules(excel)
     counts = {
         "rows": len(originals),
-        "terms": len(rules),
-        "ambiguous": sum(len(v) > 1 for v in rules.values()),
-        "multi_grade": sum(len({c.grade for c in v}) > 1 for v in rules.values()),
+        "terms": len(raw),
+        "ambiguous": sum(len(v) > 1 for v in raw.values()),
+        "multi_grade": sum(len({c.grade for c in v}) > 1 for v in raw.values()),
     }
     if counts != {"rows": 4351, "terms": 2344, "ambiguous": 647, "multi_grade": 229}:
         raise ValueError(f"当前规则库与已核验基线不符：{counts}")
-    # 仅附加逐项核验过的最低参考，不能用合成映射填补真实规则空白
-    for term, candidates in REFERENCES.rules.items():
-        rules.setdefault(term_key(term), candidates)
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (pdf, excel)}
     reference_data = load_references(Path(".local/slt864-reference-data.json"), base / SLT864_FILE)
     if reference_data:
         hashes[SLT864_FILE] = reference_data.pop("_source_sha256")
     if review:
         hashes[PUBLISHED_FILE] = review["_source_sha256"]
-    stages = table_references(tables, reference_data.get("standardReferences", []))
+    references = reference_data.get("standardReferences", [])
+    minimums = {item["path"]: item["minimumGrade"] for item in references}
+    rules, _, raised = import_rules(excel, minimums)
+    # 表 A.1 未列的路径按第 5.3 节视为扩展分类项，保留规则库原值
+    extensions = (
+        sorted({c.path for v in rules.values() for c in v} - set(minimums)) if minimums else []
+    )
+    # 仅附加逐项核验过的最低参考，不能用合成映射填补真实规则空白
+    for term, candidates in REFERENCES.rules.items():
+        rules.setdefault(term_key(term), candidates)
+    stages = table_references(tables, references)
     catalog = Catalog(
-        version="sl323-v1",
+        version="sl323-v2",
         fields=fields,
         rules=rules,
         tableReferences=stages,
@@ -189,6 +236,8 @@ def main() -> None:
         "tables": tables,
         "counts": counts,
         "rules": originals,
+        "raisedRules": raised,
+        "extensionPaths": extensions,
         "standardReferences": [item.model_dump() for item in catalog.standardReferences],
         "gradeFactors": [item.model_dump() for item in catalog.gradeFactors],
         "importanceReferences": [item.model_dump() for item in catalog.importanceReferences],
@@ -198,6 +247,7 @@ def main() -> None:
     save(output / f"{catalog.version}.json", json.dumps(report, ensure_ascii=False, indent=2))
     save(output / "catalog.json", catalog.model_dump_json())
     print(catalog.version, len(tables), "张表", len(fields), "个字段", counts)
+    print("按标准提级", len(raised), "行，扩展分类项", len(extensions), "条")
 
 
 if __name__ == "__main__":

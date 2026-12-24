@@ -10,8 +10,22 @@ from fastapi.testclient import TestClient
 from openpyxl import load_workbook
 
 from backend.app.api import create_app
-from backend.app.assist import Skip, allowed_paths, field_evidence, option_path, suggest
-from backend.app.domain import Candidate, Catalog, Metadata, StandardField, decide
+from backend.app.assist import (
+    Skip,
+    allowed_paths,
+    field_evidence,
+    option_path,
+    standard_evidence,
+    suggest,
+)
+from backend.app.domain import (
+    Candidate,
+    Catalog,
+    Metadata,
+    StandardField,
+    StandardReference,
+    decide,
+)
 from backend.app.llm import ChatClient, ModelConfig, ModelError, Reply, ServiceError
 from backend.app.runner import Runner
 from backend.app.suggestions import PROMPT_VERSION, ModelSettings
@@ -341,3 +355,20 @@ def test_bracketed_evidence_ids_are_accepted():
     result = suggest(target, catalog(), [], ModelSettings(), script)
     assert result.error == "" and result.proposal.evidence_ids == ["S", "C1"]
     assert result.proposal.path == "业务 / 水文 / 实时"
+
+
+def test_standard_evidence_lists_related_groups_with_stable_ids():
+    cat = catalog()
+    paths = [
+        "基础 / 工程 / 灌区",
+        "基础 / 工程 / 堤防",
+        "管理 / 监督 / 质量",
+        "水利业务数据 / 水文 / 实时",
+    ]
+    cat.standardReferences = [
+        StandardReference(id=str(i), path=p, minimumGrade=3, note="", source="A.1")
+        for i, p in enumerate(paths, 1)
+    ]
+    # 只列候选所在二级类和水文条目，编号沿用表内顺序
+    assert list(standard_evidence(cat, {"基础 / 工程 / 灌区"})) == ["R1", "R2", "R4"]
+    assert list(standard_evidence(cat, set())) == ["R4"]

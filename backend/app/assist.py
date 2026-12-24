@@ -25,10 +25,12 @@ from .suggestions import (
     TermProposal,
 )
 
-# 学生确认的口径，见 ADR 0003
+# 按内容归类见 ADR 0003，水文子类按 SL 323 表类见 ADR 0005
 POLICY = (
     "分类按数据内容：水位、流量、降水、蒸发、含沙量、水温、冰情、墒情等监测数据归“水利业务数据 / 水文”，"
     "不因数据描述的是水库、水闸或测站而改归水利工程或监测站。"
+    "水文子类按 SL 323 表类：第 6 章实时信息类表（表标识后缀 _R）归实时，"
+    "第 7 章预报信息类表（_F）归预报，第 8 章统计信息类表（_S，多年统计系列和特征值）归整编。"
     "不得编造数据规模、精度、覆盖范围等数据集条件；证据不足时在理由中写明需人工核实"
 )
 
@@ -126,12 +128,21 @@ def field_evidence(row: RecordRow, catalog: Catalog, settings: ModelSettings) ->
     return evidence
 
 
-def standard_evidence(catalog: Catalog) -> dict[str, str]:
+def group(path: str) -> str:
+    return " / ".join(path.split(" / ")[:2])
+
+
+def standard_evidence(catalog: Catalog, paths: set[str]) -> dict[str, str]:
+    """SL/T 864 证据。表 A.1 只列与给定路径同属一个二级类的条目和水文条目，
+    其余路径的最低级别已在可选分类路径中给出。编号按表 A.1 顺序，不随行变化
+    """
+    groups = {group(p) for p in paths} | {"水利业务数据 / 水文"}
     evidence = {}
     for i, item in enumerate(catalog.standardReferences, 1):
-        evidence[f"R{i}"] = (
-            f"SL/T 864 最低参考：{item.path}，最低 {item.minimumGrade} 级。{item.note[:200]}"
-        )
+        if group(item.path) in groups:
+            evidence[f"R{i}"] = (
+                f"SL/T 864 最低参考：{item.path}，最低 {item.minimumGrade} 级。{item.note[:200]}"
+            )
     for i, item in enumerate(catalog.gradeFactors, 1):
         evidence[f"G{i}"] = f"SL/T 864 定级要素「{item.name}」：{item.description[:150]}"
     for i, item in enumerate(catalog.importanceReferences, 1):
@@ -199,7 +210,7 @@ class Assistant:
         evidence["T"] = f"已确认业务术语：{row.term}"
         for i, c in enumerate(row.candidates, 1):
             evidence[f"C{i}"] = f"候选 {i}：{c.path}，{c.grade} 级，来源 {c.source[:160]}"
-        evidence.update(standard_evidence(catalog))
+        evidence.update(standard_evidence(catalog, {c.path for c in row.candidates}))
         paths = allowed_paths(catalog)
         situation = {
             "同名候选": "候选仅因标准字段名相同而召回，可能属于其他业务对象",

@@ -1,3 +1,9 @@
+"""本机 SQLite 存储：任务、目录快照、逐行记录、模型设置、运行与建议
+
+启动时执行 Alembic 迁移。每行以版本号做乐观并发控制，版本不符时拒绝写入，
+复核历史随行保存，模型建议按行另表保存，进程重启后可恢复
+"""
+
 import hashlib
 import json
 from collections import Counter
