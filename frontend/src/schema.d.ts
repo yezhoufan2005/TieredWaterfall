@@ -124,6 +124,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Rules */
+        get: operations["list_rules_api_rules_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/rows/{row_id}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Rule
+         * @description 把字段的人工复核结论批准为项目规则，对新任务中确认为同一术语的字段生效
+         */
+        post: operations["approve_rule_api_tasks__task_id__rows__row_id__rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/rules/{rule_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable Rule */
+        post: operations["disable_rule_api_rules__rule_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/model": {
         parameters: {
             query?: never;
@@ -186,6 +240,26 @@ export interface paths {
         };
         /** Task Usage */
         get: operations["task_usage_api_tasks__task_id__model_usage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{task_id}/rows/{row_id}/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Call Records
+         * @description 该字段已存的模型调用记录，含实际发送内容和原始返回，供断网时回查
+         */
+        get: operations["call_records_api_tasks__task_id__rows__row_id__calls_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -276,6 +350,20 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * ApproveRequest
+         * @description 从已复核字段批准项目规则。批准人和依据必须由人填写，模型建议不能自行入库
+         */
+        ApproveRequest: {
+            /** Version */
+            version: number;
+            /** Scope */
+            scope: string;
+            /** Reason */
+            reason: string;
+            /** Approver */
+            approver: string;
+        };
         /** Assessment */
         Assessment: {
             /**
@@ -319,6 +407,31 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /**
+         * CallRecord
+         * @description 一次模型调用的留存记录，回看时直接读取，不重新调用模型
+         */
+        CallRecord: {
+            /** Runid */
+            runId: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Tokens */
+            tokens: number;
+            /** Model */
+            model: string;
+            /** Latencyms */
+            latencyMs: number;
+            /** System */
+            system: string;
+            /** User */
+            user: string;
+            /** Reply */
+            reply: string;
         };
         /** Candidate */
         Candidate: {
@@ -369,6 +482,17 @@ export interface components {
                 [key: string]: components["schemas"]["Candidate"];
             };
             tendencies?: components["schemas"]["Tendencies"] | null;
+            /** Projectrules */
+            projectRules?: {
+                [key: string]: components["schemas"]["Candidate"];
+            };
+        };
+        /** DisableRequest */
+        DisableRequest: {
+            /** By */
+            by: string;
+            /** Reason */
+            reason: string;
         };
         /** GradeFactor */
         GradeFactor: {
@@ -469,6 +593,49 @@ export interface components {
             ignored: string[];
             /** Sheet */
             sheet: string;
+        };
+        /**
+         * ProjectRule
+         * @description 项目扩展库中的一条规则。只能由人工从已复核字段批准，不改规则库原件
+         *
+         *     停用后不再并入新任务，已建任务的快照不受影响。不提供重新启用，需要时重新批准
+         */
+        ProjectRule: {
+            /** Id */
+            id: number;
+            /** Term */
+            term: string;
+            /** Path */
+            path: string;
+            /** Grade */
+            grade: number;
+            /** Demo */
+            demo: boolean;
+            /** Scope */
+            scope: string;
+            /** Reason */
+            reason: string;
+            /** Approver */
+            approver: string;
+            /**
+             * Approvedat
+             * Format: date-time
+             */
+            approvedAt: string;
+            /** Origin */
+            origin: string;
+            /** Disabledat */
+            disabledAt?: string | null;
+            /**
+             * Disabledby
+             * @default
+             */
+            disabledBy: string;
+            /**
+             * Disabledreason
+             * @default
+             */
+            disabledReason: string;
         };
         /** Proposal */
         Proposal: {
@@ -1057,6 +1224,108 @@ export interface operations {
             };
         };
     };
+    list_rules_api_rules_get: {
+        parameters: {
+            query?: {
+                demo?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRule"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_rule_api_tasks__task_id__rows__row_id__rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+                row_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_rule_api_rules__rule_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DisableRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectRule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     model_status_api_model_get: {
         parameters: {
             query?: never;
@@ -1225,6 +1494,38 @@ export interface operations {
                     "application/json": {
                         [key: string]: number | null;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    call_records_api_tasks__task_id__rows__row_id__calls_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+                row_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallRecord"][];
                 };
             };
             /** @description Validation Error */

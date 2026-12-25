@@ -1,4 +1,4 @@
-"""HTTP 接口：导入预览、任务、人工复核、模型建议与采纳、导出
+"""HTTP 接口：导入预览、任务、人工复核、项目扩展规则、模型建议与采纳、导出
 
 只做请求校验和调用编排，判定在 catalog 与 domain，持久化在 store，模型调用在 runner。
 任务创建时绑定当前目录快照，之后的判定和复核都使用该快照
@@ -18,22 +18,26 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from xlrd import XLRDError
 from xlrd.compdoc import CompDocError
 
-from .assist import STRICT_RULES, Skip
+from .assist import STRICT_RULES, Skip, allowed_paths
 from .assist import preview as outbound
 from .catalog import CATALOG, REFERENCES
 from .domain import (
+    CELL_TEXT,
     Candidate,
     Catalog,
     Metadata,
+    ProjectRule,
     RecordRow,
     Required,
     ReviewRequest,
     Tendencies,
+    term_key,
+    with_project_rules,
     with_tendencies,
 )
 from .llm import load_config
 from .runner import Runner, budget_left, current, start_of_day
-from .store import Conflict, RunState, Store, Task, TaskSummary
+from .store import CallRecord, Conflict, RunState, Store, Task, TaskSummary
 from .suggestions import PROMPT_VERSION, ModelSettings
 from .workbooks import MAX_BYTES, MAX_ROWS, Preview, export_excel, preview_excel
 
@@ -84,6 +88,27 @@ class BatchAdopt(BaseModel):
     model_config = ConfigDict(extra="forbid")
     rows: list[int] = Field(min_length=1, max_length=MAX_ROWS)
     reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+
+Text = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500, pattern=CELL_TEXT)
+]
+
+
+class ApproveRequest(BaseModel):
+    """从已复核字段批准项目规则。批准人和依据必须由人填写，模型建议不能自行入库"""
+
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=0)
+    scope: Text
+    reason: Text
+    approver: Required
+
+
+class DisableRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    by: Required
+    reason: Text
 
 
 class BatchResult(BaseModel):
@@ -172,6 +197,8 @@ def create_app(
             if request.demo or app.state.tendencies is None:
                 raise HTTPException(422, app.state.tendency_issue or "演示样例不使用业务倾向")
             catalog = with_tendencies(catalog, app.state.tendencies)
+        # 生效的项目规则并入快照，之后批准或停用不影响已建任务
+        catalog = with_project_rules(catalog, *app.state.store.active_rules(request.demo))
         try:
             return app.state.store.create(request.name, request.fields, catalog)
         except ValueError as exc:
@@ -202,6 +229,60 @@ def create_app(
             raise HTTPException(404, "未找到该字段") from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/rules")
+    def list_rules(demo: bool = False) -> list[ProjectRule]:
+        return app.state.store.rules(demo)
+
+    @app.post("/api/tasks/{task_id}/rows/{row_id}/rules", status_code=201)
+    def approve_rule(task_id: int, row_id: int, request: ApproveRequest) -> ProjectRule:
+        """把字段的人工复核结论批准为项目规则，对新任务中确认为同一术语的字段生效"""
+        task = get_task(task_id)
+        row = next((r for r in task.rows if r.id == row_id), None)
+        if row is None:
+            raise HTTPException(404, "未找到该字段")
+        if len(row.history) != request.version:
+            raise HTTPException(409, "记录已更新，请刷新后重新核对")
+        last = row.history[-1] if row.history else None
+        if row.status != "已复核" or last is None or last.choice is None:
+            raise HTTPException(422, "只有经人工复核确定分类分级的字段可以批准为规则")
+        choice = last.choice
+        # 以标准为真源：路径须在目录可选范围内，级别不低于 SL/T 864 最低参考
+        limit = allowed_paths(task.catalog).get(choice.path)
+        if limit is None:
+            raise HTTPException(422, "分类路径不在当前目录的可选范围内")
+        if choice.grade < limit.minimum:
+            raise HTTPException(422, f"级别低于该路径的最低 {limit.minimum} 级")
+        existing = task.catalog.rules.get(term_key(row.term), [])
+        if [(c.path, c.grade) for c in existing] == [(choice.path, choice.grade)]:
+            raise HTTPException(422, "规则库已有相同的唯一规则，无需扩展")
+        origin = f"任务 #{task.id} · {row.table}.{row.code} · 第 {len(row.history)} 次复核"
+        if last.adopted:
+            origin += f" · 采纳模型建议 {last.adopted}"
+        try:
+            return app.state.store.add_rule(
+                {
+                    "term": row.term,
+                    "path": choice.path,
+                    "grade": choice.grade,
+                    "demo": task.catalog.base == CATALOG.version,
+                    "scope": request.scope,
+                    "reason": request.reason,
+                    "approver": request.approver,
+                    "origin": origin,
+                }
+            )
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/rules/{rule_id}/disable")
+    def disable_rule(rule_id: int, request: DisableRequest) -> ProjectRule:
+        try:
+            return app.state.store.disable_rule(rule_id, request.by, request.reason)
+        except LookupError as exc:
+            raise HTTPException(404, "规则不存在") from exc
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
 
     @app.get("/api/model")
     def model_status() -> ModelStatus:
@@ -245,6 +326,11 @@ def create_app(
     @app.delete("/api/tasks/{task_id}/model", status_code=204)
     def cancel_run(task_id: int) -> None:
         app.state.runner.cancel(task_id)
+
+    @app.get("/api/tasks/{task_id}/rows/{row_id}/calls")
+    def call_records(task_id: int, row_id: int) -> list[CallRecord]:
+        """该字段已存的模型调用记录，含实际发送内容和原始返回，供断网时回查"""
+        return app.state.store.calls_for(task_id, row_id)
 
     @app.get("/api/tasks/{task_id}/rows/{row_id}/outbound")
     def outbound_preview(task_id: int, row_id: int) -> dict[str, str]:

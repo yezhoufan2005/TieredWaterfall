@@ -4,10 +4,10 @@ import { Button, ConfigProvider, Input, Modal, Pagination, Tooltip, message } fr
 import zhCN from 'antd/locale/zh_CN'
 import { Bot, BookOpen, Download, FileSpreadsheet, History, Keyboard, PanelRight, Presentation, Search, Upload, Waves } from 'lucide-react'
 import { Details, Status } from './Details'
-import { ImportDialog, ReviewDialog, RuleDialog, TaskDialog } from './Dialogs'
+import { ApproveDialog, ImportDialog, ReviewDialog, RuleDialog, TaskDialog } from './Dialogs'
 import {
-  adopt, adoptBatch, cancelRun, createTask, getModel, getTask, openTask, review, runStatus, startRun,
-  type Field, type RecordRow, type Review, type RunState, type Task,
+  adopt, adoptBatch, approveRule, baseVersion, cancelRun, createTask, getModel, getTask, openTask, review, runStatus, startRun,
+  type Approval, type Field, type RecordRow, type Review, type RunState, type Task,
 } from './api'
 import { download, exportCsv } from './csv'
 import { Guide, steps } from './Guide'
@@ -20,7 +20,7 @@ type Filter = typeof filters[number]
 // 待复核按原因细分：参考值待核实、同名或多条规则待消歧、规则库无条目待补充依据
 const reasons = ['全部原因', '仅标准参考', '同名候选', '多条规则', '无适用规则'] as const
 type Reason = typeof reasons[number]
-type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export' | 'tasks' | 'keys' | 'model' | 'adopt'
+type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export' | 'tasks' | 'keys' | 'model' | 'adopt' | 'approve'
 // 全量 1,272 行一次渲染时切换筛选约 0.3 秒，分页后保持即时响应
 const PAGE_SIZE = 100
 const shortcuts = [
@@ -60,7 +60,7 @@ function Workbench({ initial }: {initial: Task}) {
   const [search, setSearch] = useState(params.get('q') ?? '')
   const [guide, setGuide] = useState<number | null>(() => {
     const step = params.get('guide')
-    return step && initial.catalog.version === 'demo-v1' ? Math.min(steps.length - 1, Math.max(0, Number(step) || 0)) : null
+    return step && baseVersion(initial.catalog) === 'demo-v1' ? Math.min(steps.length - 1, Math.max(0, Number(step) || 0)) : null
   })
   // 从演示链接进入且未指定行时，选中该步骤的样例行
   const [selected, setSelected] = useState(() => {
@@ -206,7 +206,7 @@ function Workbench({ initial }: {initial: Task}) {
   }
 
   async function startGuide(fresh = false) {
-    if (!fresh && task.catalog.version === 'demo-v1') return show(0)
+    if (!fresh && baseVersion(task.catalog) === 'demo-v1') return show(0)
     setBusy(true)
     try {
       show(0, (await load(samples, '')).rows)
@@ -243,6 +243,11 @@ function Workbench({ initial }: {initial: Task}) {
     setTask({...task, rows: rows.map(r => changed.get(r.id) ?? r)})
     const left = Object.keys(skipped).length
     toast.success(`已采纳 ${adopted.length} 条${left ? `，${left} 条未采纳：${[...new Set(Object.values(skipped))].join('、')}` : ''}`)
+  }
+
+  async function approve(approval: Approval) {
+    const rule = await approveRule(task.id, active.id, approval)
+    toast.success(`已批准项目规则 #${rule.id}，之后新建的任务生效`)
   }
 
   async function save(change: Review, adoptReason?: string) {
@@ -294,8 +299,9 @@ function Workbench({ initial }: {initial: Task}) {
       <div className="brand"><Waves size={26} strokeWidth={2.5}/>TieredWaterfall</div>
       <span className="product">水利数据分类分级</span>
       <span className="mode" title={task.catalog.version}>
-        {task.catalog.version === 'reference-v1' ? '仅内置参考' : task.catalog.version.startsWith('sl323-') ? '本地标准库' : '演示目录'}
+        {baseVersion(task.catalog) === 'reference-v1' ? '仅内置参考' : task.catalog.version.startsWith('sl323-') ? '本地标准库' : '演示目录'}
         {task.catalog.tendencies && ' · 业务倾向'}
+        {!!Object.keys(task.catalog.projectRules ?? {}).length && ` · 项目规则 ${Object.keys(task.catalog.projectRules ?? {}).length} 条`}
       </span>
       <Button type="text" icon={<BookOpen size={16}/>} onClick={() => setDialog('terms')}>标准与规则</Button>
     </header>
@@ -310,7 +316,7 @@ function Workbench({ initial }: {initial: Task}) {
         <Button type="primary" icon={<Download size={16}/>} onClick={() => setDialog('export')}>导出结果</Button>
       </div>
     </div>
-    {guide !== null && task.catalog.version === 'demo-v1' && <Guide step={guide} rows={rows}
+    {guide !== null && baseVersion(task.catalog) === 'demo-v1' && <Guide step={guide} rows={rows}
       go={show} reset={() => startGuide(true)} exit={() => setGuide(null)}/>}
     <main>
       <div className="workspace">
@@ -358,7 +364,7 @@ function Workbench({ initial }: {initial: Task}) {
       {active ? <Details row={active} position={position} total={visible.length}
         standard={task.catalog.fields?.[`${active.table}.${active.code}`.toUpperCase()]}
         back={() => { setShowDetail(false); focusRow(active.id) }} move={offset => select(visible[position + offset].id)}
-        review={edit => setDialog(edit ? 'edit' : 'review')}
+        review={edit => setDialog(edit ? 'edit' : 'review')} approve={() => setDialog('approve')}
         model={<SuggestionView key={active.id} task={task} row={active} suggestion={task.suggestions?.[active.id]}
           configured={configured} running={running || busy} generate={() => generate([active.id], true)}
           adopt={() => setDialog('adopt')}/>}/>
@@ -371,6 +377,7 @@ function Workbench({ initial }: {initial: Task}) {
       start={(ids, retry) => void generate(ids, retry)} cancel={() => void stop()} batch={(ids, reason) => submit(() => batch(ids, reason))}/>}
     {active && dialog === 'adopt' && task.suggestions?.[active.id] && <AdoptDialog row={active} suggestion={task.suggestions[active.id]}
       busy={busy} close={close} save={reason => submit(() => save({version: active.history.length, term: active.term, reason}, reason))}/>}
+    {active && dialog === 'approve' && <ApproveDialog row={active} busy={busy} close={close} save={approval => submit(() => approve(approval))}/>}
     {active && (dialog === 'edit' || dialog === 'review') && <ReviewDialog rules={rules} busy={busy} row={active} close={close} edit={dialog === 'edit'} save={change => submit(() => save(change))}/>}
     <Modal title="快捷键" open={dialog === 'keys'} onCancel={close} footer={null} width={420}>
       <p className="muted">在清单或详情中使用，输入框内不生效</p>

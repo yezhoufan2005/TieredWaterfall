@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { Button, Input, InputNumber, Modal, Progress, Segmented, Switch } from 'antd'
 import { Bot, CheckCheck, RefreshCw, Send, Square } from 'lucide-react'
 import {
-  fresh, getModel, outbound, saveSettings, taskUsage,
-  type ModelSettings, type ModelStatus, type RecordRow, type RunState, type Suggestion, type Task,
+  callRecords, fresh, getModel, outbound, saveSettings, taskUsage,
+  type CallRecord, type ModelSettings, type ModelStatus, type RecordRow, type RunState, type Suggestion, type Task,
 } from './api'
 
 const number = new Intl.NumberFormat('zh-CN')
+const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })
 
 // 审查通过的有效建议，可批量采纳
 export const passed = (task: Task) => task.rows.filter(row => {
@@ -134,6 +135,7 @@ export function SuggestionView({ task, row, suggestion, configured, running, gen
   adopt: () => void
 }) {
   const [sent, setSent] = useState<Record<string, string> | string>()
+  const [calls, setCalls] = useState<CallRecord[] | string>()
   const pending = ['待确认', '待复核'].includes(row.status)
   if (!suggestion && !pending) return null
   const valid = fresh(suggestion, row)
@@ -156,9 +158,24 @@ export function SuggestionView({ task, row, suggestion, configured, running, gen
       {proposal && <><p><b>分类理由</b> {proposal.classification_reason}</p><p><b>定级理由</b> {proposal.grading_reason}</p></>}
       {assessment?.feedback && <p className="muted">{assessment.status === '未审查' ? '跳过说明：' : '审查意见：'}{assessment.feedback}</p>}
       <p className="source">引用 {(term ?? proposal)?.evidence_ids.join('、')} · {suggestion.model} · {suggestion.promptVersion} · {suggestion.disclosure}模式 · {number.format(suggestion.tokens)} token{suggestion.rounds > 1 && ` · ${suggestion.rounds} 轮`}</p>
+      <p className="muted">已存记录 · {time.format(new Date(suggestion.time))} 生成，查看时不重新调用模型</p>
       {valid && <p className="notice">{assessment?.status === '未审查' ? '该建议未经过模型审查，采纳前请自行核对标准依据' : assessment?.status !== '通过' ? '模型审查未通过，采纳前请自行核对并承担判断责任' : ''}</p>}
       {valid && <Button className="adopt" icon={<CheckCheck size={15}/>} onClick={adopt}>采纳建议</Button>}
     </>}
+    {suggestion && <details className="evidence" onToggle={e => {
+      if (!(e.target as HTMLDetailsElement).open || calls) return
+      callRecords(task.id, row.id).then(setCalls).catch(error => setCalls(error.message))
+    }}>
+      <summary>回看已存调用记录</summary>
+      {typeof calls === 'string' ? <p className="notice">{calls}</p> : !calls ? <p className="muted">正在载入…</p>
+        : !calls.length ? <p className="muted">没有该字段的调用记录</p>
+        : calls.map((call, i) => <div key={i} className="entry">
+          <strong>批次 #{call.runId} · {time.format(new Date(call.createdAt))}</strong>
+          <p>{call.model} · {number.format(call.tokens)} token · {(call.latencyMs / 1000).toFixed(1)} 秒</p>
+          <details><summary>发送内容</summary><pre className="call">{call.user}</pre></details>
+          <details><summary>模型返回</summary><pre className="call">{call.reply}</pre></details>
+        </div>)}
+    </details>}
     {pending && <details className="evidence" onToggle={e => {
       if (!(e.target as HTMLDetailsElement).open) return
       outbound(task.id, row.id).then(setSent).catch(error => setSent(error.message))
