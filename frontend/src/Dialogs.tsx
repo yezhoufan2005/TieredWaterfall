@@ -1,19 +1,26 @@
 import { useEffect, useState } from 'react'
-import { Button, Input, Modal, Pagination, Segmented } from 'antd'
+import { Button, Checkbox, Input, Modal, Pagination, Segmented } from 'antd'
 import { Download, FileSpreadsheet, Search, Upload } from 'lucide-react'
 import { columns, download, parseInput } from './csv'
-import { listTasks, previewExcel, type Field, type RecordRow, type Review, type Rules, type Task, type TaskSummary } from './api'
+import {
+  getTendencies, listTasks, previewExcel,
+  type Field, type RecordRow, type Review, type Rules, type Task, type TaskSummary, type TendencyStatus,
+} from './api'
 import { samples } from './samples'
 
 type Closable = { close: () => void }
 
 export function ImportDialog({ close, load, busy }: Closable & {
   busy: boolean
-  load: (fields: Field[], filename: string) => void
+  load: (fields: Field[], filename: string, tendencies: boolean) => void
 }) {
   const [preview, setPreview] = useState({ fields: samples, ignored: [] as string[], name: '' })
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
+  // 业务倾向由人工结果推导，带主观性，默认不勾选；合成样例不使用
+  const [tendency, setTendency] = useState<TendencyStatus>()
+  const [useTendency, setUseTendency] = useState(false)
+  useEffect(() => { getTendencies().then(setTendency, () => setTendency(undefined)) }, [])
 
   async function read(file: File) {
     setReading(true)
@@ -38,7 +45,7 @@ export function ImportDialog({ close, load, busy }: Closable & {
 
   return <Modal open title="导入字段清单" width={680} confirmLoading={busy} onCancel={close} cancelText="取消"
     okText={preview.name ? '导入并核对' : '重新载入样例'} okButtonProps={{ disabled: !!error || reading }}
-    onOk={() => load(preview.fields, preview.name)}>
+    onOk={() => load(preview.fields, preview.name, !!preview.name && useTendency)}>
     <div className="import-actions">
       <label className="file-picker"><Upload size={16}/>选择 Excel 或 CSV
         <input aria-label="选择 Excel 或 CSV" type="file" accept=".csv,.xls,.xlsx" disabled={reading || busy} onChange={e => {
@@ -57,6 +64,14 @@ export function ImportDialog({ close, load, busy }: Closable & {
           <td>{r.table}</td><td>{r.tableNote || '–'}</td><td>{r.code}</td><td>{r.note || '–'}</td>
         </tr>)}</tbody></table></div>
       {!!preview.ignored.length && <p className="notice">不参与判断：{preview.ignored.join('、')}</p>}
+      {preview.name && tendency && <div className="tendency-option">
+        <Checkbox checked={useTendency} disabled={!tendency.available} onChange={e => setUseTendency(e.target.checked)}>
+          启用业务倾向
+        </Checkbox>
+        <p className="muted">{tendency.available
+          ? `从开发集人工结果归纳、且不与标准冲突的做法（${tendency.fields + tendency.terms} 项，${tendency.version}）。带主观性，命中的字段按倾向自动匹配，来源会注明“业务倾向”`
+          : tendency.issue}</p>
+      </div>}
     </>}
     <p className="muted">本机处理 · Excel 首张工作表 · 确认后新建任务</p>
   </Modal>

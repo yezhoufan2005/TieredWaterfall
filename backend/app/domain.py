@@ -1,7 +1,8 @@
 """领域模型：字段元数据、目录、候选、判定状态和人工复核
 
 两阶段判定在此收口。业务术语确认后才查规则，候选唯一且不是参考时为已匹配，
-多候选、同名召回或仅有最低参考时待复核，人工复核另存历史，不覆盖系统判定。
+多候选、同名召回或仅有最低参考时待复核；任务启用业务倾向且有对应倾向时按倾向匹配。
+人工复核另存历史，不覆盖系统判定。
 本模块不依赖 HTTP、存储或模型接口
 """
 
@@ -67,6 +68,23 @@ class ImportanceReference(BaseModel):
     source: Required
 
 
+class Tendencies(BaseModel):
+    """从开发集人工结果聚合的业务倾向，只在与标准不冲突处生效，见 ADR 0008
+
+    倾向带主观性，单独保存，任务创建时选择是否并入快照。启用后排在规则库和标准派生规则之后
+    """
+
+    version: Required
+    # 推导所用的目录版本。目录重建后字段与参考可能变化，须重新推导
+    baseCatalog: Required
+    # 标准字段键对应的倾向，含随表主体的辅助字段和表级倾向展开到的字段，只对本表定义的字段生效
+    fields: dict[str, Candidate] = Field(default_factory=dict)
+    # 业务术语对应的倾向，主要覆盖按字段索引等价映射得到术语的扩展表字段
+    terms: dict[str, Candidate] = Field(default_factory=dict)
+    # 表 A.1 路径的常用级别倾向，启用时并入 adoptedGrades，供模型建议取常用级别
+    grades: dict[str, Candidate] = Field(default_factory=dict)
+
+
 class Catalog(BaseModel):
     version: str
     rules: dict[str, list[Candidate]]
@@ -82,6 +100,38 @@ class Catalog(BaseModel):
     fieldRules: dict[str, Candidate] = Field(default_factory=dict)
     # 标准只给最低参考、未明确具体级别时采信的人工级别，键为表 A.1 路径，见 ADR 0007
     adoptedGrades: dict[str, Candidate] = Field(default_factory=dict)
+    # 只在启用业务倾向的任务快照中出现，目录文件本身不含倾向
+    tendencies: Tendencies | None = None
+
+
+def with_tendencies(catalog: Catalog, tendencies: Tendencies) -> Catalog:
+    """生成启用业务倾向的任务目录。版本带倾向版本，使快照、缓存和导出可区分"""
+    if tendencies.baseCatalog != catalog.version:
+        raise ValueError(f"业务倾向基于目录 {tendencies.baseCatalog}，与当前目录不符，请重新推导")
+    return catalog.model_copy(
+        update={
+            "version": f"{catalog.version}+{tendencies.version}",
+            "tendencies": tendencies,
+            # 已有采信级别依据标准和学生决定，优先于倾向
+            "adoptedGrades": {**tendencies.grades, **catalog.adoptedGrades},
+        }
+    )
+
+
+def field_kind(name: str) -> str:
+    """按 SL 323 字段名识别编码、时间、标志、备注等辅助字段，其余返回空串
+
+    辅助字段本身不表达业务内容，表 A.1 也没有单列，业务倾向按其所在表归类
+    """
+    if name == "备注":
+        return "备注"
+    if name.endswith("标志"):
+        return "标志"
+    if name.endswith(("时间", "时间戳", "日期")):
+        return "时间"
+    if name.endswith(("编码", "站码", "代码", "特征码", "区划码")):
+        return "编码"
+    return ""
 
 
 class ReviewRequest(BaseModel):
@@ -146,6 +196,7 @@ def decide(
     term = last.term if last else original
     candidates = catalog.rules.get(term_key(term), []) if term else []
     related = ""
+    tendency = None
     key = f"{field.table}.{field.code}".upper()
     standard = catalog.fields.get(key)
     # 派生依据是字段所在的标准表，等价映射或人工改过的术语不适用
@@ -167,9 +218,19 @@ def decide(
         stage = catalog.tableReferences.get(field.table.upper())
         if stage:
             candidates = [*candidates, stage]
+        # 业务倾向排在规则库和标准派生规则之后。字段倾向只用于本表定义的字段，同派生规则
+        if tendencies := catalog.tendencies:
+            own = standard and term_key(term) == term_key(f"{standard.tableName}-{standard.name}")
+            tendency = (tendencies.fields.get(key) if own else None) or tendencies.terms.get(
+                term_key(term)
+            )
+            if tendency:
+                candidates = [tendency, *candidates]
     # 更改术语后只考虑新一轮的选择，不沿用上次复核的结论
     selected = last.choice if last else None
-    result = selected or (candidates[0] if len(candidates) == 1 and not related else None)
+    result = (
+        selected or tendency or (candidates[0] if len(candidates) == 1 and not related else None)
+    )
     if selected:
         status = "已复核"
     elif not term:

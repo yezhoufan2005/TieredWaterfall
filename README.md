@@ -10,7 +10,7 @@
 
 **判定范围**：内置样例使用演示目录。普通上传使用本机安装的标准和业务术语规则；未安装时仅提供少量已核对的标准参考，界面显示“仅内置参考”。同名候选和最低参考都需要复核。未调用外部模型，结果不用于正式定级。
 
-有授权原件时，在仓库根目录执行 `uv run --locked --group catalog python -m scripts.build_catalog`，然后启动或重启开发后端。导入新清单，确认右上角显示“本地标准库”。旧任务保留原来的目录。详见[本地目录构建与容器挂载](docs/data-and-rules.md#本地目录构建)。
+有授权原件时，在仓库根目录执行 `uv run --locked --group catalog python -m scripts.build_catalog`，然后启动或重启开发后端。导入新清单，确认右上角显示“本地标准库”。旧任务保留原来的目录。详见[本地目录构建与容器挂载](docs/data-and-rules.md#本地目录构建)。如需使用从人工结果归纳的业务倾向，再执行 `uv run --locked python -m scripts.derive_tendencies`，导入时勾选“启用业务倾向”，见 [ADR 0008](docs/adr/0008-business-tendencies.md)。实验结果的留存方式见[实验记录](docs/experiments/README.md)。
 
 支持 UTF-8 CSV（1 MB）和 XLS、XLSX（5 MB，第一张工作表，表头在第一或第二行），每次最多 2,000 条记录。四列为表名、表描述、字段名、字段描述，描述值可空。Excel 发送到本机 API 预览，CSV 在浏览器预览，均只用这四列和来源行号创建任务。请只导入获准使用的材料。全量结果可导出 XLSX 或 CSV，筛选结果可导出 CSV。
 

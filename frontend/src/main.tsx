@@ -182,8 +182,8 @@ function Workbench({ initial }: {initial: Task}) {
     }
   }
 
-  async function load(fields: Field[], name: string) {
-    const created = await createTask(fields, name)
+  async function load(fields: Field[], name: string, tendencies = false) {
+    const created = await createTask(fields, name, tendencies)
     setTask(created)
     setSelected(fields[0].id)
     resetView()
@@ -295,6 +295,7 @@ function Workbench({ initial }: {initial: Task}) {
       <span className="product">水利数据分类分级</span>
       <span className="mode" title={task.catalog.version}>
         {task.catalog.version === 'reference-v1' ? '仅内置参考' : task.catalog.version.startsWith('sl323-') ? '本地标准库' : '演示目录'}
+        {task.catalog.tendencies && ' · 业务倾向'}
       </span>
       <Button type="text" icon={<BookOpen size={16}/>} onClick={() => setDialog('terms')}>标准与规则</Button>
     </header>
@@ -363,7 +364,7 @@ function Workbench({ initial }: {initial: Task}) {
           adopt={() => setDialog('adopt')}/>}/>
         : <aside className="details empty">未选择字段</aside>}
     </main>
-    {dialog === 'import' && <ImportDialog busy={busy} close={close} load={(fields, name) => submit(async () => { await load(fields, name) })}/>}
+    {dialog === 'import' && <ImportDialog busy={busy} close={close} load={(fields, name, tendencies) => submit(async () => { await load(fields, name, tendencies) })}/>}
     {dialog === 'terms' && <RuleDialog catalog={task.catalog} close={close}/>}
     {dialog === 'tasks' && <TaskDialog current={task.id} close={close}/>}
     {dialog === 'model' && <ModelDialog task={task} run={run} busy={busy} close={close}

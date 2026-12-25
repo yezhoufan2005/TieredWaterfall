@@ -38,6 +38,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tendencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Tendency Status */
+        get: operations["tendency_status_api_tendencies_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -351,6 +368,7 @@ export interface components {
             adoptedGrades?: {
                 [key: string]: components["schemas"]["Candidate"];
             };
+            tendencies?: components["schemas"]["Tendencies"] | null;
         };
         /** GradeFactor */
         GradeFactor: {
@@ -705,6 +723,11 @@ export interface components {
              * @default false
              */
             demo: boolean;
+            /**
+             * Tendencies
+             * @default false
+             */
+            tendencies: boolean;
         };
         /** TaskSummary */
         TaskSummary: {
@@ -722,6 +745,60 @@ export interface components {
             statuses: {
                 [key: string]: number;
             };
+        };
+        /**
+         * Tendencies
+         * @description 从开发集人工结果聚合的业务倾向，只在与标准不冲突处生效，见 ADR 0008
+         *
+         *     倾向带主观性，单独保存，任务创建时选择是否并入快照。启用后排在规则库和标准派生规则之后
+         */
+        Tendencies: {
+            /** Version */
+            version: string;
+            /** Basecatalog */
+            baseCatalog: string;
+            /** Fields */
+            fields?: {
+                [key: string]: components["schemas"]["Candidate"];
+            };
+            /** Terms */
+            terms?: {
+                [key: string]: components["schemas"]["Candidate"];
+            };
+            /** Grades */
+            grades?: {
+                [key: string]: components["schemas"]["Candidate"];
+            };
+        };
+        /** TendencyStatus */
+        TendencyStatus: {
+            /** Available */
+            available: boolean;
+            /**
+             * Version
+             * @default
+             */
+            version: string;
+            /**
+             * Fields
+             * @default 0
+             */
+            fields: number;
+            /**
+             * Terms
+             * @default 0
+             */
+            terms: number;
+            /**
+             * Grades
+             * @default 0
+             */
+            grades: number;
+            /**
+             * Issue
+             * @default
+             */
+            issue: string;
         };
         /** TermProposal */
         TermProposal: {
@@ -805,6 +882,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    tendency_status_api_tendencies_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TendencyStatus"];
                 };
             };
         };

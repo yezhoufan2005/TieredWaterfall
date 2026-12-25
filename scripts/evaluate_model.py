@@ -22,7 +22,7 @@ from xlrd import XLRDError
 
 from backend.app.assist import Skip, allowed_paths, suggest
 from backend.app.catalog import classify
-from backend.app.domain import Catalog, Metadata, RecordRow
+from backend.app.domain import Catalog, Metadata, RecordRow, Tendencies, with_tendencies
 from backend.app.llm import ChatClient, ServiceError, load_config
 from backend.app.suggestions import PROMPT_VERSION, ModelSettings
 from scripts.audit_materials import MANUAL_FILE, METADATA, comparison_key, manual_rows
@@ -81,7 +81,17 @@ def cache_key(
         f"review-thinking-off={review_thinking_disabled}|skip-reference={skip_reference_review}"
         f"|cache-static-paths={cache_paths_in_system}"
     )
-    return f"{row_id}|{settings.disclosure}|{PROMPT_VERSION}|{catalog.version}|{variant}"
+    return f"{row_id}|{settings.disclosure}|{PROMPT_VERSION}|{prompt_catalog(catalog)}|{variant}"
+
+
+def prompt_catalog(catalog: Catalog) -> str:
+    """决定模型提示的目录版本。业务倾向只让部分行变为已匹配、不改常用级别时，
+    其余行的候选和可选路径与未启用时相同，提示一致，可复用未启用时的缓存
+    """
+    tendencies = catalog.tendencies
+    if tendencies is None or tendencies.grades:
+        return catalog.version
+    return catalog.version.removesuffix(f"+{tendencies.version}")
 
 
 def infer(
@@ -162,6 +172,7 @@ def infer(
 
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         list(pool.map(one, todo))
+    # 只返回当前仍需模型处理的行。启用业务倾向后已匹配的行即使缓存里有旧建议也不计入
     keys = {
         cache_key(
             r.id,
@@ -172,6 +183,7 @@ def infer(
             cache_paths_in_system,
         )
         for r in rows
+        if r.status in ("待确认", "待复核")
     }
     return [item for key, item in done.items() if key in keys]
 
@@ -430,6 +442,9 @@ def main() -> None:
         help="开发集隔离对照；baseline 为原行为，其余每项单独启用一个提速变化",
     )
     parser.add_argument("--sample", type=int, default=0, help="每个待处理类别按行号步长抽取的行数")
+    parser.add_argument(
+        "--tendencies", type=Path, help="启用该文件中的业务倾向，见 ADR 0008；默认不启用"
+    )
     args = parser.parse_args()
     holdout = args.partition == "holdout"
     if holdout and args.sample:
@@ -439,6 +454,11 @@ def main() -> None:
     try:
         split = json.loads(args.split.read_text(encoding="utf-8"))
         catalog = Catalog.model_validate_json(args.catalog.read_text(encoding="utf-8"))
+        if args.tendencies:
+            if holdout:
+                parser.exit(1, "业务倾向未经冻结，留出集不启用\n")
+            tendencies = Tendencies.model_validate_json(args.tendencies.read_text("utf-8"))
+            catalog = with_tendencies(catalog, tendencies)
         config = None if args.score_only else load_config()
         if not args.score_only and config is None:
             parser.exit(1, "未配置模型服务\n")
@@ -498,8 +518,21 @@ def main() -> None:
         catalog=catalog.version,
         split=split["version"],
         freeze=frozen,
+        variant=args.variant,
+        tendencies=catalog.tendencies.version if catalog.tendencies else None,
+        commit=git("rev-parse", "HEAD"),
+        # 推断代码有未提交改动时报告不能由该提交复现
+        dirty=bool(git("status", "--porcelain", "--untracked-files=no", "--", *INFERENCE_PATHS)),
+        time=datetime.now(UTC).isoformat(timespec="seconds"),
     )
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    text = json.dumps(report, ensure_ascii=False, indent=2)
+    # 每次运行留存报告，作为论文和实验报告的原始数据，见 docs/experiments
+    if not args.sample:
+        stamp = report["time"].replace(":", "").replace("-", "")[:15]
+        folder = cache.parent / "reports"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{stamp}-{name}-{args.variant}.json").write_text(text, encoding="utf-8")
+    print(text)
 
 
 if __name__ == "__main__":

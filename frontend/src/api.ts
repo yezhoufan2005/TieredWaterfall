@@ -14,6 +14,7 @@ export type ModelSettings = Schemas['ModelSettings']
 export type RunState = Schemas['RunState']
 export type Suggestion = Schemas['Suggestion']
 export type BatchResult = Schemas['BatchResult']
+export type TendencyStatus = Schemas['TendencyStatus']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -27,8 +28,12 @@ function unwrap<T>(response: { data?: T; error?: unknown; response: Response }):
   throw new Error(typeof detail === 'string' ? detail : `请求失败（${response.response.status}），请检查输入或服务状态`)
 }
 
-export async function createTask(fields: Field[], name: string): Promise<Task> {
-  return unwrap(await api.POST('/api/tasks', { body: { fields, demo: !name, name: name || '雨水情 · 合成样例' } }))
+export async function createTask(fields: Field[], name: string, tendencies = false): Promise<Task> {
+  return unwrap(await api.POST('/api/tasks', { body: { fields, demo: !name, name: name || '雨水情 · 合成样例', tendencies } }))
+}
+
+export async function getTendencies(): Promise<Schemas['TendencyStatus']> {
+  return unwrap(await api.GET('/api/tendencies'))
 }
 
 export async function openTask(): Promise<Task> {

@@ -109,6 +109,8 @@ section strong { font-weight: 500; }
 .grade-row { font-size: 13px; padding: 10px 0 2px; }
 .grade-row b { font-size: 15px; }
 .notice { background: #fff8e9; color: #865714; padding: 10px 12px; border-radius: 5px; font-size: 13px; }
+.tendency-option { margin-top: 14px; padding: 10px 12px; border: 1px solid #d8e3ea; border-radius: 5px; }
+.tendency-option .muted { margin: 4px 0 0 24px; font-size: 13px; }
 .detail-body .notice { margin-top: 14px; }
 .detail-footer { padding: 14px 20px; border-top: 1px solid var(--line); }
 .entry { padding: 10px 0; }
