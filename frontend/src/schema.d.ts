@@ -343,6 +343,10 @@ export interface components {
             fieldIndex?: {
                 [key: string]: string;
             };
+            /** Fieldrules */
+            fieldRules?: {
+                [key: string]: components["schemas"]["Candidate"];
+            };
         };
         /** GradeFactor */
         GradeFactor: {

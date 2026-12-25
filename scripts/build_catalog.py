@@ -3,10 +3,11 @@
 import hashlib
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
+from backend.app.assist import allowed_paths
 from backend.app.catalog import REFERENCES
 from backend.app.domain import Candidate, Catalog, term_key
 from scripts.audit_materials import LEVELS, RULE_COLUMNS, RULE_FILE, named_rows, xlsx_rows
@@ -49,6 +50,21 @@ TABLE_PATHS = {
     ),
     "水利基础数据 / 监测站（点） / 水文测站": ("5", "第 5 章测站基本属性表", {"ST_STBPRP_B"}),
 }
+# 字段名中的关键字对应 SL/T 864 表 A.1 水文的示例要素，按顺序取第一个命中项。
+# 墒情在 SL 323 墒情表中记为各深度含水率，冰情要素先于水位、流量匹配，如“冰流量”
+ELEMENTS = (
+    ("冰", "冰情"),
+    ("含沙", "含沙量"),
+    ("颗粒", "泥沙颗粒级配"),
+    ("降水", "降水量"),
+    ("蒸发", "水面蒸发量"),
+    ("水温", "水温"),
+    ("气温", "气温"),
+    ("含水率", "墒情"),
+    ("水位", "水位"),
+    ("流量", "流量"),
+)
+STATION = "水利基础数据 / 监测站（点） / 水文测站"
 # 规则库一级类沿用旧称，按 SL/T 864 第 5.1 节改为标准名称，原值保留在构建报告
 TOP_LEVELS = {"基础数据": "水利基础数据", "业务数据": "水利业务数据", "行政管理数据": "管理数据"}
 BRACKETS = str.maketrans("()", "（）")
@@ -174,6 +190,34 @@ def table_references(tables: list[dict], references: list[dict]) -> dict[str, Ca
     return result
 
 
+def field_rules(catalog: Catalog) -> dict[str, Candidate]:
+    """从两份标准派生字段级规则，键为标准字段键，见 ADR 0006
+
+    水文表中名称含表 A.1 示例要素的字段，以及测站基本属性表的全部字段，按所属表的表级参考路径
+    取规则库同路径常用级别，规则库无该路径时取最低参考。编码、时间、标志等其余字段不派生，仍待复核
+    """
+    paths = allowed_paths(catalog)
+    ruled = {c.path for options in catalog.rules.values() for c in options if not c.reference}
+    result = {}
+    for key, field in catalog.fields.items():
+        stage = catalog.tableReferences.get(key.split(".")[0])
+        if stage is None or field.caution:
+            continue
+        if stage.path == STATION:
+            basis = "测站基本属性表字段，对应表 A.1 水文测站的示例"
+        else:
+            element = next((e for word, e in ELEMENTS if word in field.name), None)
+            if element is None:
+                continue
+            basis = f"字段名含表 A.1 水文示例要素「{element}」"
+        grade = paths[stage.path].usual
+        how = "规则库同路径常用级别" if stage.path in ruled else "规则库无该路径，取最低参考"
+        reference = stage.source.split(" · 按所属表推定")[0]
+        source = f"标准派生 · {field.tableName}-{field.name}：{basis} · {reference} · 取 {grade} 级（{how}）"
+        result[key] = Candidate(path=stage.path, grade=grade, source=source)
+    return result
+
+
 def save(path: Path, content: str) -> None:
     with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, delete=False) as tmp:
         tmp.write(content)
@@ -228,6 +272,12 @@ def main() -> None:
         fieldIndex=index,
         **reference_data,
     )
+    catalog.fieldRules = field_rules(catalog)
+    # 内置最低参考与派生规则依据相同，字段已有派生规则时不再保留参考
+    derived = {term_key(f"{fields[k].tableName}-{fields[k].name}") for k in catalog.fieldRules}
+    for term in REFERENCES.rules:
+        if term_key(term) in derived and catalog.rules[term_key(term)] == REFERENCES.rules[term]:
+            del catalog.rules[term_key(term)]
     digest = hashlib.sha256((catalog.model_dump_json() + json.dumps(hashes)).encode()).hexdigest()
     catalog.version += "-" + digest[:16]
     report = {
@@ -238,6 +288,7 @@ def main() -> None:
         "rules": originals,
         "raisedRules": raised,
         "extensionPaths": extensions,
+        "fieldRules": dict(Counter(c.path for c in catalog.fieldRules.values())),
         "standardReferences": [item.model_dump() for item in catalog.standardReferences],
         "gradeFactors": [item.model_dump() for item in catalog.gradeFactors],
         "importanceReferences": [item.model_dump() for item in catalog.importanceReferences],

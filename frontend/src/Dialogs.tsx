@@ -120,8 +120,12 @@ export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalo
           ...(catalog.importanceReferences ?? []).map(item =>
             [`${item.grade} 级参考条件`, '附录 B · 重要性', item.scenario, item.source]),
         ]
-      : Object.entries(catalog.rules).flatMap(([term, options]) => options.map(c =>
-          [term, c.path, `${c.reference ? '最低参考 ' : ''}${c.grade} 级`, c.source]))
+      : [
+          ...Object.entries(catalog.rules).flatMap(([term, options]) => options.map(c =>
+            [term, c.path, `${c.reference ? '最低参考 ' : ''}${c.grade} 级`, c.source])),
+          // 标准派生规则按标准字段键生效，只适用于本表定义的字段
+          ...Object.entries(catalog.fieldRules ?? {}).map(([key, c]) => [key, c.path, `${c.grade} 级`, c.source]),
+        ]
   const normalize = (text: string) => text.normalize('NFKC').replace(/\s/g, '').replace(/[—–]/g, '-').toUpperCase()
   const search = normalize(query)
   const matches = search ? entries.filter(row => row.some(cell => normalize(cell).includes(search))) : entries
