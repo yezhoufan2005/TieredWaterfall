@@ -2,6 +2,7 @@
 
 两阶段判定在此收口。业务术语确认后才查规则，候选唯一且不是参考时为已匹配，
 多候选、同名召回或仅有最低参考时待复核；任务启用业务倾向且有对应倾向时按倾向匹配。
+人工批准的项目规则优先于规则库。
 人工复核另存历史，不覆盖系统判定。
 本模块不依赖 HTTP、存储或模型接口
 """
@@ -102,6 +103,55 @@ class Catalog(BaseModel):
     adoptedGrades: dict[str, Candidate] = Field(default_factory=dict)
     # 只在启用业务倾向的任务快照中出现，目录文件本身不含倾向
     tendencies: Tendencies | None = None
+    # 经人工批准的项目扩展规则，键为规范化业务术语。建任务时并入快照，见 ADR 0009
+    projectRules: dict[str, Candidate] = Field(default_factory=dict)
+
+    @property
+    def base(self) -> str:
+        # 去掉业务倾向、项目规则后缀后的目录版本
+        return self.version.split("+", 1)[0]
+
+
+class ProjectRule(BaseModel):
+    """项目扩展库中的一条规则。只能由人工从已复核字段批准，不改规则库原件
+
+    停用后不再并入新任务，已建任务的快照不受影响。不提供重新启用，需要时重新批准
+    """
+
+    id: int
+    term: str
+    path: str
+    grade: Grade
+    # 演示规则只并入演示任务，真实规则只并入真实任务，互不混入
+    demo: bool
+    scope: str
+    reason: str
+    approver: str
+    approvedAt: datetime
+    # 批准时所依据的任务、字段与复核记录
+    origin: str
+    disabledAt: datetime | None = None
+    disabledBy: str = ""
+    disabledReason: str = ""
+
+    def candidate(self) -> Candidate:
+        return Candidate(
+            path=self.path,
+            grade=self.grade,
+            source=f"项目扩展规则 #{self.id} · {self.approver} 于 {self.approvedAt:%Y-%m-%d} 批准",
+        )
+
+
+def with_project_rules(catalog: Catalog, rules: list[ProjectRule], revision: int) -> Catalog:
+    """把生效的项目规则并入任务目录。无生效规则时原样返回，版本不变"""
+    if not rules:
+        return catalog
+    return catalog.model_copy(
+        update={
+            "version": f"{catalog.version}+rules-r{revision}",
+            "projectRules": {term_key(r.term): r.candidate() for r in rules},
+        }
+    )
 
 
 def with_tendencies(catalog: Catalog, tendencies: Tendencies) -> Catalog:
@@ -195,12 +245,16 @@ def decide(
     last = history[-1] if history else None
     term = last.term if last else original
     candidates = catalog.rules.get(term_key(term), []) if term else []
+    # 人工批准的项目规则是针对该术语的明确决定，排在规则库之前，规则库原有候选仍列出备查
+    project = catalog.projectRules.get(term_key(term)) if term else None
     related = ""
     tendency = None
     key = f"{field.table}.{field.code}".upper()
     standard = catalog.fields.get(key)
+    if project:
+        candidates = [project, *candidates]
     # 派生依据是字段所在的标准表，等价映射或人工改过的术语不适用
-    if (
+    elif (
         term
         and not candidates
         and key in catalog.fieldRules
@@ -229,7 +283,10 @@ def decide(
     # 更改术语后只考虑新一轮的选择，不沿用上次复核的结论
     selected = last.choice if last else None
     result = (
-        selected or tendency or (candidates[0] if len(candidates) == 1 and not related else None)
+        selected
+        or project
+        or tendency
+        or (candidates[0] if len(candidates) == 1 and not related else None)
     )
     if selected:
         status = "已复核"

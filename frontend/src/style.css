@@ -115,6 +115,7 @@ section strong { font-weight: 500; }
 .detail-footer { padding: 14px 20px; border-top: 1px solid var(--line); }
 .entry { padding: 10px 0; }
 .entry p { color: var(--muted); margin: 3px 0; }
+.call { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 240px; overflow: auto; font-size: 12px; background: #f5f7f9; padding: 8px; border-radius: 4px; }
 .ant-modal-body { overflow-wrap: anywhere; }
 .ant-modal-body p { margin: 14px 0; }
 .import-actions { flex-wrap: wrap; margin: 18px 0; }

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button, Tooltip } from 'antd'
-import { ArrowLeft, CheckCheck, ChevronDown, ChevronUp, FileText, History, PencilLine, ScanText, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, BookPlus, CheckCheck, ChevronDown, ChevronUp, FileText, History, PencilLine, ScanText, ShieldCheck } from 'lucide-react'
 import type { RecordRow, Task } from './api'
 
 export function Status({ row }: { row: RecordRow }) {
@@ -16,12 +16,15 @@ type Props = {
   move: (offset: number) => void
   back: () => void
   review: (edit: boolean) => void
+  // 把人工复核结论批准为项目规则，仅已复核且选定分类分级的行可用
+  approve?: () => void
   // 模型建议区，放在规则结论之后、复核记录之前
   model?: ReactNode
 }
 
-export function Details({ row, standard, position, total, move, back, review, model }: Props) {
+export function Details({ row, standard, position, total, move, back, review, approve, model }: Props) {
   const { term, candidates, status, result, original, termSource: source } = row
+  const project = result?.source.startsWith('项目扩展规则') && status !== '已复核'
   return <aside aria-label="字段详情" className="details">
     <div className="detail-bar">
       <button type="button" className="back" aria-label="返回清单" onClick={back}><ArrowLeft size={18}/></button>
@@ -50,10 +53,12 @@ export function Details({ row, standard, position, total, move, back, review, mo
         <h4><ShieldCheck size={17}/>分类分级</h4>
         {result ? <>
           <strong>{result.path}</strong>
-          <div className="grade-row">{status === '已复核' ? '人工确认级别' : result.reference ? '最低参考级别' : result.source.startsWith('业务倾向') ? '业务倾向级别' : '规则级别'}<b>{result.grade} 级</b></div>
+          <div className="grade-row">{status === '已复核' ? '人工确认级别' : result.reference ? '最低参考级别' : result.source.startsWith('业务倾向') ? '业务倾向级别' : project ? '项目规则级别' : '规则级别'}<b>{result.grade} 级</b></div>
           <p className="source"><FileText size={14}/>{result.source}</p>
           {result.reference && status !== '已复核' && <p className="notice">仅有标准参考值。实际级别还需结合数据规模、覆盖范围与使用场景核定</p>}
           {result.source.startsWith('业务倾向') && status !== '已复核' && <p className="notice">按人工结果归纳的业务倾向匹配，带主观性，与标准不冲突但不是标准结论</p>}
+          {project && <p className="notice">按本项目人工批准的扩展规则匹配，规则库原有候选 {candidates.length - 1} 条，可在人工复核中改选</p>}
+          {status === '已复核' && approve && row.history.at(-1)?.choice && <Button className="adopt" icon={<BookPlus size={15}/>} onClick={approve}>批准为项目规则</Button>}
         </> : candidates.length ? <>
           <p className="notice">{row.relatedTerm ? `仅字段名「${row.relatedTerm}」相同，需核对业务对象和用途` : '同一术语有多条规则，需核对所属业务'}</p>
           {candidates.map(c => <div key={`${c.path}:${c.grade}`} className="entry">

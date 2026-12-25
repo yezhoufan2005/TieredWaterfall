@@ -34,7 +34,7 @@ API 文档在 http://127.0.0.1:8000/docs 。后端接口改变时运行 `pnpm --
 
 本地检查：`pnpm --dir frontend lint`、`pnpm --dir frontend test`、`pnpm --dir frontend build`。构建包含 TypeScript 严格类型检查。
 
-模型建议需要在仓库根目录建 `.env`（参照 [.env.example](.env.example)，已被 Git 忽略），填写 `TW_MODEL_BASE_URL`、`TW_MODEL_API_KEY`、`TW_MODEL_NAME`，重启后端。工作台“模型建议”可批量生成、设置外发模式和 token 预算、批量采纳审查通过的建议，详见 [ADR 0004](docs/adr/0004-model-assist.md)。未配置时其余功能照常使用。
+模型建议需要在仓库根目录建 `.env`（参照 [.env.example](.env.example)，已被 Git 忽略），填写 `TW_MODEL_BASE_URL`、`TW_MODEL_API_KEY`、`TW_MODEL_NAME`，重启后端。工作台“模型建议”可批量生成、设置外发模式和 token 预算、批量采纳审查通过的建议，详见 [ADR 0004](docs/adr/0004-model-assist.md)。未配置时其余功能照常使用。已生成的建议和调用记录保存在本机库，断网时仍可在详情中回看。已复核字段可批准为项目规则，对之后新建的任务生效，见 [ADR 0009](docs/adr/0009-project-rules-and-replay.md)。
 
 工作台右上角“演示引导”用合成样例逐步讲解判定流程，适合答辩演示；底栏键盘图标或按 `?` 查看核对快捷键。
 

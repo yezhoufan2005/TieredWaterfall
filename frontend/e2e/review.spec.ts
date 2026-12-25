@@ -129,3 +129,47 @@ test('模型设置切换外发模式并保存，详情预览按模式列出外�
     await request.put('/api/model/settings', { data: original })
   }
 })
+
+test('复核结论批准为项目规则，新任务按规则匹配，旧任务不变，停用后新任务恢复待复核', async ({ page, request }) => {
+  const fields = [{ id: 3, table: 'DEMO_IRR', code: 'IRNM', tableNote: '', note: '' }]
+  const make = async () => (await (await request.post('/api/tasks', { data: { name: '项目规则', fields, demo: true } })).json())
+  const old = await make()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const detail = page.getByRole('complementary', { name: '字段详情' })
+  let rule: number | undefined
+  try {
+    await page.goto(`/?task=${old.id}`)
+    await button('人工复核').click()
+    await page.getByRole('radio').last().check()
+    await page.locator('#reason').fill('按取用水户管理')
+    await button('确认复核').click()
+    await button('批准为项目规则').click()
+    await page.locator('#approver').fill('E2E')
+    await page.locator('#scope').fill('合成样例')
+    await button('确认批准').click()
+    await expect(page.getByText(/已批准项目规则 #\d+/)).toBeVisible()
+    const rules = await (await request.get('/api/rules?demo=true')).json()
+    rule = rules.find((r: { disabledAt: string | null }) => !r.disabledAt).id
+
+    const fresh = await make()
+    expect(fresh.catalog.version).toMatch(/^demo-v1\+rules-r\d+$/)
+    await page.goto(`/?task=${fresh.id}`)
+    await expect(detail).toContainText('项目规则级别')
+    await expect(page.locator('header .mode')).toContainText('项目规则 1 条')
+    await button('标准与规则').click()
+    await page.getByRole('dialog').getByText('项目规则', { exact: true }).click()
+    const table = page.getByRole('table', { name: '项目规则' })
+    await expect(table).toContainText('本任务快照已包含')
+    await table.getByRole('button', { name: /停\s*用/ }).first().click()
+    await page.locator('#disable-by').fill('E2E')
+    await page.locator('#disable-reason').fill('回归结束')
+    await page.getByRole('button', { name: /确认停用/ }).click()
+    await expect(table).toContainText('已停用')
+    rule = undefined
+    // 已建任务保持原快照，停用后新建任务回到多条规则待复核
+    expect((await (await request.get(`/api/tasks/${fresh.id}`)).json()).rows[0].status).toBe('已匹配')
+    expect((await make()).rows[0].status).toBe('待复核')
+  } finally {
+    if (rule) await request.post(`/api/rules/${rule}/disable`, { data: { by: 'E2E', reason: '清理' } })
+  }
+})

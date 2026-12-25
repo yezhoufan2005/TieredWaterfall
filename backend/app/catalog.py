@@ -99,7 +99,8 @@ def classify(field: Metadata, catalog: Catalog) -> RecordRow:
             description=standard.description,
         ):
             term, source = "", f"{source} · 输入描述与标准未能确认一致"
-    elif catalog is CATALOG or catalog is REFERENCES:
+    # 并入项目规则后目录是副本，按基础版本识别内置目录
+    elif (builtin := catalog.base) in {CATALOG.version, REFERENCES.version}:
         candidate = TERMS.get(key, "")
         if candidate in REFERENCES.rules:
             term = candidate
@@ -112,9 +113,11 @@ def classify(field: Metadata, catalog: Catalog) -> RecordRow:
                 }[key[0]]
             )
             table_name, field_name = candidate.split("-", 1)
-            if catalog is REFERENCES and not descriptions_agree(field, table_name, field_name):
+            if builtin == REFERENCES.version and not descriptions_agree(
+                field, table_name, field_name
+            ):
                 term, source = "", f"{source} · 输入描述与内置参考未能确认一致"
-        elif candidate and catalog is CATALOG:
+        elif candidate and builtin == CATALOG.version:
             term, source = candidate, "演示字段对照表"
     context = field.tableNote + field.note
     if term and (

@@ -1,4 +1,4 @@
-"""本机 SQLite 存储：任务、目录快照、逐行记录、模型设置、运行与建议
+"""本机 SQLite 存储：任务、目录快照、逐行记录、模型设置、运行与建议、项目扩展规则
 
 启动时执行 Alembic 迁移。每行以版本号做乐观并发控制，版本不符时拒绝写入，
 复核历史随行保存，模型建议按行另表保存，进程重启后可恢复
@@ -18,7 +18,16 @@ from sqlalchemy import MetaData, create_engine, func, select
 from sqlalchemy.dialects.sqlite import insert
 
 from .catalog import classify
-from .domain import Candidate, Catalog, Metadata, RecordRow, ReviewRequest, revise
+from .domain import (
+    Candidate,
+    Catalog,
+    Metadata,
+    ProjectRule,
+    RecordRow,
+    ReviewRequest,
+    revise,
+    term_key,
+)
 from .suggestions import ModelSettings, Suggestion
 
 
@@ -44,6 +53,19 @@ class RunState(BaseModel):
     message: str = ""
     disclosure: str
     model: str
+
+
+class CallRecord(BaseModel):
+    """一次模型调用的留存记录，回看时直接读取，不重新调用模型"""
+
+    runId: int
+    createdAt: datetime
+    tokens: int
+    model: str
+    latencyMs: int
+    system: str
+    user: str
+    reply: str
 
 
 class TaskSummary(BaseModel):
@@ -82,11 +104,12 @@ class Store:
             command.upgrade(config, "head")
         metadata = MetaData()
         names = ["catalogs", "tasks", "records", "settings", "model_runs", "model_calls"]
-        metadata.reflect(bind=self.engine, only=[*names, "suggestions"])
+        metadata.reflect(bind=self.engine, only=[*names, "suggestions", "project_rules"])
         self.catalogs, self.tasks, self.records, self.settings_table, self.runs, self.calls = (
             metadata.tables[name] for name in names
         )
         self.suggestion_table = metadata.tables["suggestions"]
+        self.rule_table = metadata.tables["project_rules"]
         # 上次进程退出时仍在运行的批次无法继续，标记为中断，可从界面重新发起
         with self.engine.begin() as conn:
             for run_id, payload in conn.execute(
@@ -156,6 +179,88 @@ class Store:
                 ).all()
             )
             return Task(**task, rows=rows, suggestions=suggestions)
+
+    def add_rule(self, rule: dict) -> ProjectRule:
+        """写入一条人工批准的项目规则。同一术语已有生效规则时拒绝，须先停用旧规则"""
+        table, key = self.rule_table, term_key(rule["term"])
+        with self.engine.begin() as conn:
+            active = conn.scalar(
+                select(table.c.id).where(
+                    table.c.term_key == key,
+                    table.c.demo == rule["demo"],
+                    table.c.disabled_at.is_(None),
+                )
+            )
+            if active:
+                raise Conflict(f"该术语已有生效的项目规则 #{active}，请先停用")
+            now = datetime.now(UTC)
+            rule_id = conn.execute(
+                table.insert().values(term_key=key, demo=rule["demo"], approved_at=now, payload={})
+            ).inserted_primary_key[0]
+            saved = ProjectRule(id=rule_id, approvedAt=now, **rule)
+            conn.execute(
+                table.update()
+                .where(table.c.id == rule_id)
+                .values(payload=saved.model_dump(mode="json"))
+            )
+        return saved
+
+    def rules(self, demo: bool) -> list[ProjectRule]:
+        with self.engine.connect() as conn:
+            payloads = conn.scalars(
+                select(self.rule_table.c.payload)
+                .where(self.rule_table.c.demo == demo)
+                .order_by(self.rule_table.c.id.desc())
+            ).all()
+        return [ProjectRule.model_validate(p) for p in payloads]
+
+    def active_rules(self, demo: bool) -> tuple[list[ProjectRule], int]:
+        """生效规则和规则库修订号。每次批准或停用修订号加一，任务快照据此标注版本"""
+        rules = self.rules(demo)
+        revision = len(rules) + sum(r.disabledAt is not None for r in rules)
+        return [r for r in rules if r.disabledAt is None], revision
+
+    def disable_rule(self, rule_id: int, by: str, reason: str) -> ProjectRule:
+        table = self.rule_table
+        with self.engine.begin() as conn:
+            payload = conn.scalar(select(table.c.payload).where(table.c.id == rule_id))
+            if payload is None:
+                raise LookupError
+            rule = ProjectRule.model_validate(payload)
+            if rule.disabledAt:
+                raise Conflict("该规则已停用")
+            now = datetime.now(UTC)
+            rule = rule.model_copy(
+                update={"disabledAt": now, "disabledBy": by, "disabledReason": reason}
+            )
+            conn.execute(
+                table.update()
+                .where(table.c.id == rule_id, table.c.disabled_at.is_(None))
+                .values(disabled_at=now, payload=rule.model_dump(mode="json"))
+            )
+        return rule
+
+    def calls_for(self, task_id: int, source_row: int) -> list[CallRecord]:
+        calls = self.calls
+        with self.engine.connect() as conn:
+            found = conn.execute(
+                select(calls.c.run_id, calls.c.created_at, calls.c.tokens, calls.c.payload)
+                .where(calls.c.task_id == task_id, calls.c.source_row == source_row)
+                .order_by(calls.c.id)
+            ).all()
+        return [
+            CallRecord(
+                runId=c.run_id,
+                createdAt=c.created_at.replace(tzinfo=UTC),
+                tokens=c.tokens,
+                model=c.payload.get("model", ""),
+                latencyMs=c.payload.get("latencyMs", 0),
+                system=c.payload.get("system", ""),
+                user=c.payload.get("user", ""),
+                reply=c.payload.get("reply", ""),
+            )
+            for c in found
+        ]
 
     def list(self, limit: int) -> list[TaskSummary]:
         """最近的任务及各状态行数，供重新打开历史任务"""

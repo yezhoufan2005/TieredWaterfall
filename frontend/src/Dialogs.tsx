@@ -3,8 +3,8 @@ import { Button, Checkbox, Input, Modal, Pagination, Segmented } from 'antd'
 import { Download, FileSpreadsheet, Search, Upload } from 'lucide-react'
 import { columns, download, parseInput } from './csv'
 import {
-  getTendencies, listTasks, previewExcel,
-  type Field, type RecordRow, type Review, type Rules, type Task, type TaskSummary, type TendencyStatus,
+  baseVersion, disableRule, getTendencies, listRules, listTasks, previewExcel,
+  type Approval, type Field, type ProjectRule, type RecordRow, type Review, type Rules, type Task, type TaskSummary, type TendencyStatus,
 } from './api'
 import { samples } from './samples'
 
@@ -112,10 +112,99 @@ export function ReviewDialog({ row, edit, save, close, busy, rules }: Closable &
   </Modal>
 }
 
+export function ApproveDialog({ row, busy, close, save }: Closable & {
+  row: RecordRow; busy: boolean; save: (approval: Approval) => void
+}) {
+  const [approver, setApprover] = useState('')
+  const [scope, setScope] = useState('')
+  const [reason, setReason] = useState(row.history.at(-1)?.reason ?? '')
+  const choice = row.history.at(-1)?.choice
+  const valid = approver.trim() && scope.trim() && reason.trim()
+  return <Modal open title="批准为项目规则" cancelText="取消" okText="确认批准" onCancel={close} confirmLoading={busy}
+    okButtonProps={{ disabled: !valid }}
+    onOk={() => save({ version: row.history.length, approver: approver.trim(), scope: scope.trim(), reason: reason.trim() })}>
+    <p className="code">{row.table}.{row.code}</p>
+    <strong>{row.term}</strong>
+    <p>{choice?.path} · {choice?.grade} 级</p>
+    <p className="muted">写入项目扩展库，不改规则库原件。之后新建的任务中确认为该术语的字段按此规则匹配，已建任务保持原快照。批准后可在“标准与规则 · 项目规则”中停用</p>
+    {row.history.at(-1)?.adopted && <p className="notice">该复核采纳了模型建议，批准即由你对规则负责，请核对标准依据</p>}
+    <label htmlFor="approver">批准人</label>
+    <Input id="approver" maxLength={100} value={approver} onChange={e => setApprover(e.target.value)}/>
+    <label htmlFor="scope">适用范围</label>
+    <Input id="scope" maxLength={500} value={scope} onChange={e => setScope(e.target.value)} placeholder="例如：本项目雨水情数据库中的灌区台账"/>
+    <label htmlFor="approve-reason">批准依据</label>
+    <Input.TextArea id="approve-reason" rows={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/>
+  </Modal>
+}
+
+const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
+
+// 项目扩展库的当前状态，与本任务快照分开显示：停用只影响之后新建的任务
+function ProjectRules({ catalog }: { catalog: Task['catalog'] }) {
+  const demo = baseVersion(catalog) === 'demo-v1'
+  const [rules, setRules] = useState<ProjectRule[]>()
+  const [error, setError] = useState('')
+  const [target, setTarget] = useState<number>()
+  const [by, setBy] = useState('')
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { listRules(demo).then(setRules).catch(e => setError(e.message)) }, [demo])
+  // 快照中的候选来源写有规则编号，与后端 ProjectRule.candidate 一致
+  const inTask = new Set(Object.values(catalog.projectRules ?? {}).map(c => c.source.match(/^项目扩展规则 #(\d+) /)?.[1]))
+
+  async function disable(id: number) {
+    setBusy(true)
+    try {
+      const updated = await disableRule(id, by.trim(), reason.trim())
+      setRules(rules?.map(r => r.id === id ? updated : r))
+      setTarget(undefined)
+      setReason('')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '停用失败')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return <>
+    <p className="notice">项目规则由人工从已复核字段批准，优先于规则库，只对之后新建的{demo ? '演示' : '真实'}任务生效。停用后新任务不再使用，已建任务保持原快照</p>
+    {error && <p className="error" role="alert">{error}</p>}
+    <div className="preview">
+      <table aria-label="项目规则"><thead><tr><th>术语与规则</th><th>适用范围与依据</th><th>批准与状态</th><th></th></tr></thead>
+        <tbody>{rules?.map(rule => {
+          const active = !rule.disabledAt
+          return <tr key={rule.id}>
+            <td><b>#{rule.id} {rule.term}</b><br/>{rule.path} · {rule.grade} 级</td>
+            <td>{rule.scope}<br/><small>{rule.reason}</small><br/><small className="muted">{rule.origin}</small></td>
+            <td>{rule.approver} · {time.format(new Date(rule.approvedAt))}<br/>
+              <small>{active ? '生效中' : `已停用 · ${rule.disabledBy} · ${time.format(new Date(rule.disabledAt!))} · ${rule.disabledReason}`}</small>
+              {inTask.has(String(rule.id)) && <><br/><small>本任务快照已包含</small></>}</td>
+            <td>{active && <Button size="small" onClick={() => setTarget(rule.id)}>停用</Button>}</td>
+          </tr>
+        })}</tbody>
+      </table>
+      {rules && !rules.length && <p className="empty">尚未批准项目规则。在已复核字段的详情中可批准为项目规则</p>}
+      {!rules && !error && <p className="empty">正在载入…</p>}
+    </div>
+    {target !== undefined && <div className="settings" role="group" aria-label="停用项目规则">
+      <label htmlFor="disable-by">停用人</label>
+      <Input id="disable-by" maxLength={100} value={by} onChange={e => setBy(e.target.value)}/>
+      <label htmlFor="disable-reason">停用原因</label>
+      <Input id="disable-reason" maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/>
+      <span/>
+      <div className="import-actions">
+        <Button danger loading={busy} disabled={!by.trim() || !reason.trim()} onClick={() => void disable(target)}>确认停用 #{target}</Button>
+        <Button onClick={() => setTarget(undefined)}>取消</Button>
+      </div>
+    </div>}
+  </>
+}
+
 export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalog']}) {
   const [view, setView] = useState('规则候选')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const project = view === '项目规则'
   const fields = view === '标准字段'
   const references = view === '标准参考'
   const headers = fields
@@ -140,6 +229,7 @@ export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalo
             [term, c.path, `${c.reference ? '最低参考 ' : ''}${c.grade} 级`, c.source])),
           // 标准派生规则按标准字段键生效，只适用于本表定义的字段
           ...Object.entries(catalog.fieldRules ?? {}).map(([key, c]) => [key, c.path, `${c.grade} 级`, c.source]),
+          ...Object.entries(catalog.projectRules ?? {}).map(([term, c]) => [term, c.path, `${c.grade} 级`, c.source]),
         ]
   const normalize = (text: string) => text.normalize('NFKC').replace(/\s/g, '').replace(/[—–]/g, '-').toUpperCase()
   const search = normalize(query)
@@ -148,11 +238,12 @@ export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalo
   return <Modal open title="标准与规则" onCancel={close} width={860} footer={null}>
     <p className="muted">任务目录 · {catalog.version}</p>
     <div className="catalog-tools">
-      <Segmented options={['规则候选', '标准字段', '标准参考']} value={view}
+      <Segmented options={['规则候选', '标准字段', '标准参考', '项目规则']} value={view}
         onChange={value => {setView(value); setQuery(''); setPage(1)}}/>
-      <Input aria-label="检索目录" placeholder={fields ? '表名、字段或定义' : references ? '路径、要素、级别或条件' : '术语、分类或来源'} prefix={<Search size={15}/>}
-        value={query} allowClear onChange={e => {setQuery(e.target.value); setPage(1)}}/>
+      {!project && <Input aria-label="检索目录" placeholder={fields ? '表名、字段或定义' : references ? '路径、要素、级别或条件' : '术语、分类或来源'} prefix={<Search size={15}/>}
+        value={query} allowClear onChange={e => {setQuery(e.target.value); setPage(1)}}/>}
     </div>
+    {project ? <ProjectRules catalog={catalog}/> : <>
     {references && <p className="notice">附录 A 为最低参考，不是字段最终定级。附录 B 要素和重要性条件供核验，不能仅凭名称自动认定</p>}
     <div className="preview" key={`${view}-${page}-${query}`}>
       <table aria-label={view}><thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
@@ -164,6 +255,7 @@ export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalo
     <div className="catalog-tools"><small>共 {matches.length} 条</small>
       <Pagination simple hideOnSinglePage pageSize={size} current={page} total={matches.length} onChange={setPage}/>
     </div>
+    </>}
   </Modal>
 }
 
@@ -173,7 +265,6 @@ export function TaskDialog({ close, current }: Closable & {current: number}) {
   const [tasks, setTasks] = useState<TaskSummary[]>()
   const [error, setError] = useState('')
   useEffect(() => { listTasks().then(setTasks).catch(e => setError(e.message)) }, [])
-  const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
   return <Modal open title="历史任务" onCancel={close} width={760} footer={null}>
     <p className="muted">任务保存在本机数据库，打开后沿用创建时的目录版本和复核记录</p>
     {error ? <p className="error" role="alert">{error}</p> : !tasks ? <p className="empty">正在载入…</p> : <div className="preview">

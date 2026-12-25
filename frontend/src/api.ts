@@ -15,6 +15,9 @@ export type RunState = Schemas['RunState']
 export type Suggestion = Schemas['Suggestion']
 export type BatchResult = Schemas['BatchResult']
 export type TendencyStatus = Schemas['TendencyStatus']
+export type ProjectRule = Schemas['ProjectRule']
+export type Approval = Schemas['ApproveRequest']
+export type CallRecord = Schemas['CallRecord']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -71,6 +74,13 @@ export async function cancelRun(task_id: number): Promise<void> {
   if (!response.ok) throw new Error(`取消失败（${response.status}）`)
 }
 
+export async function callRecords(task_id: number, row_id: number): Promise<CallRecord[]> {
+  return unwrap(await api.GET('/api/tasks/{task_id}/rows/{row_id}/calls', { params: { path: { task_id, row_id } } }))
+}
+
+// 目录版本可带业务倾向、项目规则后缀，判断内置目录时取基础版本
+export const baseVersion = (catalog: Task['catalog']) => catalog.version.split('+')[0]
+
 export async function outbound(task_id: number, row_id: number): Promise<Record<string, string>> {
   return unwrap(await api.GET('/api/tasks/{task_id}/rows/{row_id}/outbound', { params: { path: { task_id, row_id } } }))
 }
@@ -83,6 +93,18 @@ export async function adopt(task_id: number, row_id: number, version: number, re
 
 export async function adoptBatch(task_id: number, rows: number[], reason: string): Promise<BatchResult> {
   return unwrap(await api.POST('/api/tasks/{task_id}/adopt', { params: { path: { task_id } }, body: { rows, reason } }))
+}
+
+export async function approveRule(task_id: number, row_id: number, body: Approval): Promise<ProjectRule> {
+  return unwrap(await api.POST('/api/tasks/{task_id}/rows/{row_id}/rules', { params: { path: { task_id, row_id } }, body }))
+}
+
+export async function listRules(demo: boolean): Promise<ProjectRule[]> {
+  return unwrap(await api.GET('/api/rules', { params: { query: { demo } } }))
+}
+
+export async function disableRule(rule_id: number, by: string, reason: string): Promise<ProjectRule> {
+  return unwrap(await api.POST('/api/rules/{rule_id}/disable', { params: { path: { rule_id } }, body: { by, reason } }))
 }
 
 export async function listTasks(): Promise<TaskSummary[]> {
