@@ -25,12 +25,12 @@ from .suggestions import (
     TermProposal,
 )
 
-# 按内容归类见 ADR 0003，水文子类按 SL 323 表类见 ADR 0005
+# 按内容归类见 ADR 0003，水文子类按 SL 323 表类见 ADR 0005 和 ADR 0007
 POLICY = (
     "分类按数据内容：水位、流量、降水、蒸发、含沙量、水温、冰情、墒情等监测数据归“水利业务数据 / 水文”，"
     "不因数据描述的是水库、水闸或测站而改归水利工程或监测站。"
-    "水文子类按 SL 323 表类：第 6 章实时信息类表（表标识后缀 _R）归实时，"
-    "第 7 章预报信息类表（_F）归预报，第 8 章统计信息类表（_S，多年统计系列和特征值）归整编。"
+    "水文子类按 SL 323 表类：第 6 章实时信息类表（表标识后缀 _R）和由实时数据统计而来的"
+    "第 8 章统计信息类表（_S）归实时，第 7 章预报信息类表（_F）归预报。"
     "不得编造数据规模、精度、覆盖范围等数据集条件；证据不足时在理由中写明需人工核实"
 )
 
@@ -43,7 +43,7 @@ class OutputError(Exception):
     """模型输出不符合约定"""
 
 
-Call = Callable[[str, str], Reply]
+Call = Callable[..., Reply]
 
 
 def standard_key(row: RecordRow, catalog: Catalog) -> str | None:
@@ -61,8 +61,8 @@ class PathGrade(NamedTuple):
 
 
 def allowed_paths(catalog: Catalog) -> dict[str, PathGrade]:
-    """可选分类路径。最低级别取 SL/T 864 最低参考，无参考时为 1 级；
-    常用级别取规则库该路径出现最多的级别（并列取高），无规则时取最低级别
+    """可选分类路径。最低级别取 SL/T 864 最低参考，无参考时为 1 级；常用级别优先取
+    采信级别，其次取规则库该路径出现最多的级别（并列取高），都没有时取最低级别
     """
     grades: dict[str, Counter[int]] = {}
     for options in catalog.rules.values():
@@ -77,6 +77,8 @@ def allowed_paths(catalog: Catalog) -> dict[str, PathGrade]:
     for path, floor in floors.items():
         counts = grades.get(path)
         usual = max(counts, key=lambda g: (counts[g], g)) if counts else floor
+        if path in catalog.adoptedGrades:
+            usual = catalog.adoptedGrades[path].grade
         paths[path] = PathGrade(floor, max(usual, floor))
     return dict(sorted(paths.items()))
 
@@ -178,15 +180,21 @@ class Assistant:
     def __init__(self, call: Call):
         self.call = call
         self.tokens = 0
+        self.cached_tokens = 0
         self.model = ""
 
-    def ask[T: BaseModel](self, model: type[T], system: str, user: str) -> T:
-        reply = self.call(system, user)
+    def ask[T: BaseModel](
+        self, model: type[T], system: str, user: str, thinking_disabled: bool = False
+    ) -> T:
+        reply = self.call(system, user, thinking_disabled=thinking_disabled)
         self.tokens += reply.prompt_tokens + reply.completion_tokens
+        self.cached_tokens += reply.cached_prompt_tokens
         self.model = reply.model
         return parse(model, reply)
 
-    def assess(self, evidence: dict[str, str], subject: str, proposal: BaseModel) -> Assessment:
+    def assess(
+        self, evidence: dict[str, str], subject: str, proposal: BaseModel, thinking_disabled: bool
+    ) -> Assessment:
         # 字段元数据不含数据规模、精度和覆盖范围，这些条件未知本身不作为不通过的理由，
         # 否则几乎所有定级都无法通过审查。采纳时人工仍须填写复核依据
         system = (
@@ -201,10 +209,16 @@ class Assistant:
         user = (
             f"{subject}\n\n证据：\n{render(evidence)}\n\n待审建议：\n{proposal.model_dump_json()}"
         )
-        return self.ask(Assessment, system, user)
+        return self.ask(Assessment, system, user, thinking_disabled=thinking_disabled)
 
     def classify(
-        self, row: RecordRow, catalog: Catalog, settings: ModelSettings
+        self,
+        row: RecordRow,
+        catalog: Catalog,
+        settings: ModelSettings,
+        review_thinking_disabled: bool,
+        skip_reference_review: bool,
+        cache_paths_in_system: bool,
     ) -> tuple[Proposal, int | None, Assessment, int]:
         evidence = field_evidence(row, catalog, settings)
         evidence["T"] = f"已确认业务术语：{row.term}"
@@ -218,6 +232,9 @@ class Assistant:
             "仅标准参考": "规则库无条目，只有按所属表推定的 SL/T 864 最低参考",
             "无适用规则": "规则库无条目，也没有表级参考",
         }[row.reason]
+        options = "\n".join(
+            f"- {p} | 常用 {g.usual} 级，最低 {g.minimum} 级" for p, g in paths.items()
+        )
         system = (
             "你是水利数据分类分级助手，为一个字段给出分类路径和安全级别建议，供人工复核。"
             f"口径：{POLICY}。path 必须从“可选分类路径”中原样选择，不含级别标注；"
@@ -228,12 +245,12 @@ class Assistant:
             "evidence_ids 只能引用证据方括号中的编号。"
             '只输出 JSON：{"path": "", "grade": 2, "classification_reason": "", '
             '"grading_reason": "", "evidence_ids": [""]}'
-        )
-        options = "\n".join(
-            f"- {p} | 常用 {g.usual} 级，最低 {g.minimum} 级" for p, g in paths.items()
+            + (f"\n可选分类路径：\n{options}" if cache_paths_in_system else "")
         )
         subject = f"情形：{situation}"
-        user = f"{subject}\n\n证据：\n{render(evidence)}\n\n可选分类路径：\n{options}"
+        user = f"{subject}\n\n证据：\n{render(evidence)}"
+        if not cache_paths_in_system:
+            user += f"\n\n可选分类路径：\n{options}"
         feedback = ""
         for rounds in (1, 2):
             proposal = self.ask(Proposal, system, user + feedback)
@@ -248,11 +265,17 @@ class Assistant:
                 feedback = f"\n\n上一次输出有误：{problem}。请改正后重新输出"
                 continue
             grade = paths[proposal.path]
-            assessment = self.assess(
-                evidence,
-                f"{subject}\n所选路径常用 {grade.usual} 级，最低 {grade.minimum} 级",
-                proposal,
-            )
+            if skip_reference_review and row.reason == "仅标准参考":
+                assessment = Assessment(
+                    status="未审查", feedback="仅标准参考建议按配置跳过模型审查"
+                )
+            else:
+                assessment = self.assess(
+                    evidence,
+                    f"{subject}\n所选路径常用 {grade.usual} 级，最低 {grade.minimum} 级",
+                    proposal,
+                    thinking_disabled=review_thinking_disabled,
+                )
             if assessment.status != "修订" or rounds == 2:
                 break
             feedback = f"\n\n审查意见：{assessment.feedback}。请据此修订后重新输出"
@@ -278,7 +301,12 @@ class Assistant:
         return ""
 
     def name(
-        self, row: RecordRow, catalog: Catalog, rows: list[RecordRow], settings: ModelSettings
+        self,
+        row: RecordRow,
+        catalog: Catalog,
+        rows: list[RecordRow],
+        settings: ModelSettings,
+        review_thinking_disabled: bool,
     ) -> tuple[TermProposal, Assessment, int]:
         evidence = field_evidence(row, catalog, settings)
         if row.termSource and row.termSource != "当前目录无对应字段":
@@ -321,7 +349,9 @@ class Assistant:
                     reason=f"{proposal.reason}；与规则库术语「{judged.match}」等价：{judged.reason or ''}",
                     evidence_ids=proposal.evidence_ids,
                 )
-        assessment = self.assess(evidence, "审查业务术语建议", proposal)
+        assessment = self.assess(
+            evidence, "审查业务术语建议", proposal, thinking_disabled=review_thinking_disabled
+        )
         return proposal, assessment, 1
 
 
@@ -332,7 +362,14 @@ class Equivalence(BaseModel):
 
 
 def suggest(
-    row: RecordRow, catalog: Catalog, rows: list[RecordRow], settings: ModelSettings, call: Call
+    row: RecordRow,
+    catalog: Catalog,
+    rows: list[RecordRow],
+    settings: ModelSettings,
+    call: Call,
+    review_thinking_disabled: bool = False,
+    skip_reference_review: bool = False,
+    cache_paths_in_system: bool = False,
 ) -> Suggestion:
     """为一行生成建议。不需要或不允许外发时抛出 Skip，服务不可用时抛出 ServiceError，
     其余调用失败写入 error 返回
@@ -349,10 +386,19 @@ def suggest(
     }
     try:
         if stage == "术语":
-            term, assessment, rounds = assistant.name(row, catalog, rows, settings)
+            term, assessment, rounds = assistant.name(
+                row, catalog, rows, settings, review_thinking_disabled
+            )
             extra = {"term": term}
         else:
-            proposal, candidate, assessment, rounds = assistant.classify(row, catalog, settings)
+            proposal, candidate, assessment, rounds = assistant.classify(
+                row,
+                catalog,
+                settings,
+                review_thinking_disabled,
+                skip_reference_review,
+                cache_paths_in_system,
+            )
             extra = {"proposal": proposal, "candidate": candidate}
         return Suggestion(
             **base,
@@ -361,11 +407,18 @@ def suggest(
             rounds=rounds,
             model=assistant.model,
             tokens=assistant.tokens,
+            cachedTokens=assistant.cached_tokens,
         )
     except ServiceError:
         raise
     except (ModelError, OutputError) as error:
-        return Suggestion(**base, error=str(error), model=assistant.model, tokens=assistant.tokens)
+        return Suggestion(
+            **base,
+            error=str(error),
+            model=assistant.model,
+            tokens=assistant.tokens,
+            cachedTokens=assistant.cached_tokens,
+        )
 
 
 def preview(row: RecordRow, catalog: Catalog, settings: ModelSettings) -> dict[str, str]:

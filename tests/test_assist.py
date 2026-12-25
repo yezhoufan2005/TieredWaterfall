@@ -70,9 +70,11 @@ class Script:
     def __init__(self, **answers):
         self.answers = {key: list(value) for key, value in answers.items()}
         self.sent = []
+        self.thinking_disabled = []
 
-    def __call__(self, system, user):
+    def __call__(self, system, user, thinking_disabled=False):
         self.sent.append(user)
+        self.thinking_disabled.append(thinking_disabled)
         kind = (
             "assess"
             if "审查员" in system
@@ -110,6 +112,11 @@ def test_strict_mode_limits_outbound_content():
 
 def test_classification_retries_invalid_path_and_revision():
     cat = catalog()
+    cat.rules["示例表-水位"] = [
+        Candidate(path="业务 / 水文 / 实时", grade=2, source="已核对规则"),
+        Candidate(path="业务 / 水文 / 预报", grade=3, source="另一规则"),
+    ]
+    target = row(cat=cat)
     good = {
         "path": "业务 / 水文 / 实时",
         "grade": 3,
@@ -121,10 +128,11 @@ def test_classification_retries_invalid_path_and_revision():
         classify=[{**good, "path": "不存在的路径"}, good],
         assess=[{"status": "通过"}],
     )
-    result = suggest(row(), cat, [], ModelSettings(), script)
+    result = suggest(target, cat, [], ModelSettings(), script)
     assert not result.error and result.proposal.path == "业务 / 水文 / 实时"
     assert "不在可选分类路径中" in script.sent[1]
     assert result.candidate is None and result.tokens == 45
+    assert script.thinking_disabled == [False, False, False]
     # 审查要求修订时重做一轮，第二轮结论直接保留
     script = Script(
         classify=[{**good, "grade": 2}],
@@ -133,9 +141,27 @@ def test_classification_retries_invalid_path_and_revision():
             {"status": "人工复核", "feedback": "缺规模"},
         ],
     )
-    result = suggest(row(), cat, [], ModelSettings(), script)
+    result = suggest(target, cat, [], ModelSettings(), script)
     assert result.rounds == 2 and result.candidate == 0
     assert result.assessment.status == "人工复核" and "理由不足" in script.sent[2]
+
+
+def test_only_standard_reference_skips_assessment_without_approving():
+    proposal = {
+        "path": "业务 / 水文 / 实时",
+        "grade": 2,
+        "classification_reason": "合成依据",
+        "grading_reason": "最低参考",
+        "evidence_ids": ["S"],
+    }
+    script = Script(classify=[proposal])
+    result = suggest(
+        row(), catalog(), [], ModelSettings(), script, skip_reference_review=True
+    )
+    assert not result.error
+    assert result.assessment.status == "未审查"
+    assert "仅标准参考" in result.assessment.feedback
+    assert script.thinking_disabled == [False]
 
 
 def test_invalid_output_and_grade_below_reference_become_errors():
@@ -189,8 +215,8 @@ def client(tmp_path, monkeypatch):
         def __init__(self, config):
             pass
 
-        def complete(self, system, user):
-            return script(system, user)
+        def complete(self, system, user, thinking_disabled=False):
+            return script(system, user, thinking_disabled)
 
     with TestClient(app) as session:
         config = ModelConfig("https://example.invalid", "test-key", "fake-model")
@@ -239,18 +265,19 @@ def test_run_adopt_and_stale_suggestions(client):
         "4": "没有有效建议"
     }
     adopted = {r["id"]: r for r in result["adopted"]}
+    assert client.get(f"/api/tasks/{task['id']}").json()["suggestions"]["2"]["assessment"]["status"] == "通过"
     assert adopted[2]["status"] == "已复核" and adopted[2]["result"]["grade"] == 3
     assert adopted[2]["history"][0]["adopted"] == f"fake-model · {PROMPT_VERSION}"
     assert adopted[3]["term"] == "示例表-测站编码" and adopted[3]["status"] == "已匹配"
     assert "人工采纳模型术语建议" in adopted[3]["termSource"]
     # 行已复核，旧建议失效，不能再次采纳
-    again = client.post(f"/api/tasks/{task['id']}/rows/2/adopt", json={"version": 0, "reason": "x"})
+    again = client.post(f"/api/tasks/{task['id']}/rows/3/adopt", json={"version": 0, "reason": "x"})
     assert again.status_code == 409
     # 导出的复核说明区分采纳模型建议与人工判断
     sheet = load_workbook(BytesIO(client.get(f"/api/tasks/{task['id']}/export").content)).active
     notes = [cell.value for cell in sheet[1]].index("复核说明")
     assert (
-        sheet.cell(2, notes + 1).value
+        sheet.cell(3, notes + 1).value
         == f"批量核对（采纳模型建议 · fake-model · {PROMPT_VERSION}）"
     )
 
@@ -288,7 +315,7 @@ def test_service_error_stops_batch(client):
         def __init__(self, config):
             pass
 
-        def complete(self, system, user):
+        def complete(self, system, user, thinking_disabled=False):
             raise ServiceError("模型服务网络不可用")
 
     app = client.app
@@ -327,6 +354,31 @@ def test_client_error_kinds(monkeypatch, error, kind, text):
     assert len(calls) == (1 if getattr(error, "code", 0) in (400, 401) else 3)
 
 
+def test_client_only_disables_thinking_when_requested(monkeypatch):
+    chat = ChatClient(ModelConfig("https://example.invalid", "test-key", "fake-model"))
+    payloads = []
+
+    class Response(BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            self.close()
+
+    def respond(request, timeout):
+        payloads.append(json.loads(request.data))
+        return Response(
+            b'{"choices":[{"message":{"content":"{}"}}],"usage":{"prompt_tokens_details":{"cached_tokens":12}}}'
+        )
+
+    monkeypatch.setattr(chat.opener, "open", respond)
+    default = chat.complete("s", "u")
+    disabled = chat.complete("s", "u", thinking_disabled=True)
+    assert default.cached_prompt_tokens == disabled.cached_prompt_tokens == 12
+    assert "thinking" not in payloads[0]
+    assert payloads[1]["thinking"] == {"type": "disabled"}
+
+
 def test_allowed_paths_floor_and_usual_grade():
     data = catalog()
     data.rules["灌区面积"] = [Candidate(path="基础 / 工程 / 灌区", grade=3, source="规则 4")] * 2
@@ -334,6 +386,10 @@ def test_allowed_paths_floor_and_usual_grade():
     # 规则库出现最多的级别作常用级别，最低级别只来自标准参考
     assert paths["基础 / 工程 / 灌区"] == (1, 3)
     assert paths["业务 / 水文 / 实时"] == (2, 2)
+    data.adoptedGrades["业务 / 水文 / 实时"] = Candidate(
+        path="业务 / 水文 / 实时", grade=3, source="采信人工"
+    )
+    assert allowed_paths(data)["业务 / 水文 / 实时"] == (2, 3)
     assert option_path("基础 / 工程 / 灌区（最低 1 级）") == "基础 / 工程 / 灌区"
     assert option_path("基础 / 工程 / 灌区 | 常用 3 级，最低 1 级") == "基础 / 工程 / 灌区"
 

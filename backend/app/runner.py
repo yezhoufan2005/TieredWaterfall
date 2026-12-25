@@ -125,8 +125,8 @@ class Runner:
                 return
             calls = []
 
-            def call(system: str, user: str) -> Reply:
-                reply = client.complete(system, user)
+            def call(system: str, user: str, thinking_disabled: bool = False) -> Reply:
+                reply = client.complete(system, user, thinking_disabled=thinking_disabled)
                 calls.append(
                     {
                         "system": system,
@@ -136,6 +136,7 @@ class Runner:
                         "latencyMs": reply.latency_ms,
                         "promptTokens": reply.prompt_tokens,
                         "completionTokens": reply.completion_tokens,
+                        "cachedPromptTokens": reply.cached_prompt_tokens,
                     }
                 )
                 return reply

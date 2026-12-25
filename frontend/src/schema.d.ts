@@ -265,7 +265,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "通过" | "修订" | "人工复核";
+            status: "通过" | "修订" | "人工复核" | "未审查";
             /**
              * Feedback
              * @default
@@ -347,6 +347,10 @@ export interface components {
             fieldRules?: {
                 [key: string]: components["schemas"]["Candidate"];
             };
+            /** Adoptedgrades */
+            adoptedGrades?: {
+                [key: string]: components["schemas"]["Candidate"];
+            };
         };
         /** GradeFactor */
         GradeFactor: {
@@ -417,7 +421,7 @@ export interface components {
             taskTokens: number;
             /**
              * Concurrency
-             * @default 4
+             * @default 8
              */
             concurrency: number;
         };
@@ -654,7 +658,7 @@ export interface components {
             disclosure: "宽松" | "严格";
             /**
              * Promptversion
-             * @default assist-v5
+             * @default assist-v6
              */
             promptVersion: string;
             /**
@@ -662,6 +666,11 @@ export interface components {
              * @default 0
              */
             tokens: number;
+            /**
+             * Cachedtokens
+             * @default 0
+             */
+            cachedTokens: number;
             /**
              * Time
              * Format: date-time

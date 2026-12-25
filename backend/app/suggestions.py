@@ -7,7 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 
 from .domain import CELL_TEXT, Grade, Metadata, Required
 
-PROMPT_VERSION = "assist-v5"
+PROMPT_VERSION = "assist-v6"
 
 # 提示要求理由不超过 200 字，上限留出余量，避免模型略超即整行失败
 Reason = Annotated[
@@ -44,7 +44,7 @@ class Request(BaseModel):
 
 class Assessment(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    status: Literal["通过", "修订", "人工复核"]
+    status: Literal["通过", "修订", "人工复核", "未审查"]
     # 通过时模型常输出空字符串
     feedback: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] = ""
 
@@ -63,7 +63,7 @@ class ModelSettings(BaseModel):
     budgetEnabled: bool = False
     dailyTokens: int = Field(default=2_000_000, ge=1_000, le=10**10)
     taskTokens: int = Field(default=500_000, ge=1_000, le=10**10)
-    concurrency: int = Field(default=4, ge=1, le=8)
+    concurrency: int = Field(default=8, ge=1, le=8)
 
 
 class Basis(BaseModel):
@@ -86,4 +86,5 @@ class Suggestion(BaseModel):
     disclosure: Literal["宽松", "严格"]
     promptVersion: str = PROMPT_VERSION
     tokens: int = 0
+    cachedTokens: int = 0
     time: datetime

@@ -7,6 +7,8 @@ from backend.app.llm import Reply
 from backend.app.suggestions import ModelSettings
 from scripts import evaluate_model
 from scripts.evaluate_model import (
+    adjudicate_labels,
+    cache_key,
     check_freeze,
     infer,
     path_key,
@@ -45,7 +47,7 @@ SOURCE = {
 }
 
 
-def fake(system, user):
+def fake(system, user, thinking_disabled=False):
     if "审查员" in system:
         content = '{"status": "通过"}'
     elif "规则库术语" in system:
@@ -58,6 +60,19 @@ def fake(system, user):
             ' "grading_reason": "常用", "evidence_ids": ["S"]}'
         )
     return Reply(content, "fake", 10, 5, 1)
+
+
+def test_cache_key_separates_speed_variants():
+    data = catalog()
+    settings = ModelSettings()
+    variants = {
+        cache_key(2, settings, data, False, False, False),
+        cache_key(2, settings, data, True, False, False),
+        cache_key(2, settings, data, False, True, False),
+        cache_key(2, settings, data, False, False, True),
+        cache_key(2, settings, data, True, True, True),
+    }
+    assert len(variants) == 5
 
 
 def test_infer_caches_and_scores_against_labels(tmp_path):
@@ -77,6 +92,24 @@ def test_infer_caches_and_scores_against_labels(tmp_path):
     assert report["classification"]["grade"]["rate"] == 0.0
     assert report["term"]["agreement"]["total"] == 1
     assert report["tokens"] > 0
+
+
+def test_source_adjudication_applies_only_explicit_standard_decisions():
+    data = catalog()
+    data.fieldRules["ST_EX_R.Z"] = Candidate(
+        path="水利业务数据 / 水文 / 实时", grade=3, source="标准派生 · 合成证据"
+    )
+    rows = record_rows(SOURCE, SOURCE, data)
+    labels = {
+        2: {"业务术语": "示例表-水位", "分类": "水利基础数据-水利工程-水库", "分级": "3级"},
+        3: {"业务术语": "未知", "分类": "水利业务数据-水资源-水域岸线", "分级": "3级"},
+    }
+    reviewed, counts = adjudicate_labels(rows, labels, data)
+    assert reviewed[2]["分类"] == "水利业务数据 / 水文 / 实时"
+    assert reviewed[2]["分级"] == "3级"
+    assert reviewed[3]["分类"] == "水利业务数据 / 河湖管理 / 水域岸线"
+    assert counts == {"字段级标准证据裁定": 1, "末级名称对应表 A.1": 1}
+    assert labels[2]["分类"] == "水利基础数据-水利工程-水库"
 
 
 def test_path_key_and_sample():

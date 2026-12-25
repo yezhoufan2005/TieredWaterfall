@@ -283,15 +283,19 @@ def test_field_index_maps_undefined_fields_to_first_definition():
 
 
 def test_table_references_follow_standard_chapters():
-    path = "水利业务数据 / 水文 / 整编"
-    chapter, _, names = TABLE_PATHS[path]
-    tables = [{"table": name, "chapter": f"{chapter}.1"} for name in names]
-    entry = {"id": "A1-048", "path": path, "minimumGrade": 3, "note": "", "source": "A.1"}
+    # 第 6 章实时信息类和第 8 章统计信息类都归实时
+    path = "水利业务数据 / 水文 / 实时"
+    groups = [(c, n) for p, c, _, n in TABLE_PATHS if p == path]
+    assert [c for c, _ in groups] == ["6", "8"]
+    tables = [{"table": name, "chapter": f"{c}.1"} for c, names in groups for name in names]
+    names = {name for _, n in groups for name in n}
+    entry = {"id": "A1-047", "path": path, "minimumGrade": 2, "note": "", "source": "A.1"}
     stages = table_references(tables, [entry])
-    assert set(stages) == names and all(c.reference and c.grade == 3 for c in stages.values())
+    assert set(stages) == names and all(c.reference and c.grade == 2 for c in stages.values())
+    assert "第 8 章" in stages["ST_PDMMYAV_S"].source
     # 未录入参考条目时不生成，表所在章节变化时停止构建
     assert table_references(tables, []) == {}
-    tables[0]["chapter"] = "6.1"
+    tables[0]["chapter"] = "7.1"
     with pytest.raises(ValueError, match="业务环节"):
         table_references(tables, [entry])
 

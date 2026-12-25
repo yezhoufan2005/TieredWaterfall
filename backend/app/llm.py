@@ -27,6 +27,7 @@ class Reply:
     prompt_tokens: int
     completion_tokens: int
     latency_ms: int
+    cached_prompt_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -74,18 +75,27 @@ class ChatClient:
         self.opener = build_opener(ProxyHandler(proxies))
 
     # 推理模型的思考过程也计入 max_tokens，上限过低时正文会被截断
-    def complete(self, system: str, user: str, max_tokens: int = 16000) -> Reply:
+    def complete(
+        self,
+        system: str,
+        user: str,
+        max_tokens: int = 16000,
+        thinking_disabled: bool = False,
+    ) -> Reply:
+        payload = {
+            "model": self.config.model,
+            "temperature": 0,
+            "max_tokens": max_tokens,
+            "response_format": {"type": "json_object"},
+            "messages": [
+                {"role": "system", "content": system},
+                {"role": "user", "content": user},
+            ],
+        }
+        if thinking_disabled:
+            payload["thinking"] = {"type": "disabled"}
         body = json.dumps(
-            {
-                "model": self.config.model,
-                "temperature": 0,
-                "max_tokens": max_tokens,
-                "response_format": {"type": "json_object"},
-                "messages": [
-                    {"role": "system", "content": system},
-                    {"role": "user", "content": user},
-                ],
-            },
+            payload,
             ensure_ascii=False,
         ).encode()
         request = Request(
@@ -131,6 +141,9 @@ class ChatClient:
                 prompt_tokens=int(usage.get("prompt_tokens") or 0),
                 completion_tokens=int(usage.get("completion_tokens") or 0),
                 latency_ms=round((time.monotonic() - started) * 1000),
+                cached_prompt_tokens=int(
+                    (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
+                ),
             )
         except (KeyError, IndexError, TypeError, ValueError):
             raise ModelError("模型服务响应缺少必要字段") from None
