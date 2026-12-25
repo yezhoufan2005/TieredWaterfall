@@ -323,6 +323,9 @@ def main() -> None:
     output.mkdir(exist_ok=True)
     save(output / f"{catalog.version}.json", json.dumps(report, ensure_ascii=False, indent=2))
     save(output / "catalog.json", catalog.model_dump_json())
+    # 按版本留存目录快照。评估缓存按目录版本区分，缺快照时无法对旧缓存重新评分
+    (output / "catalogs").mkdir(exist_ok=True)
+    save(output / "catalogs" / f"{catalog.version}.json", catalog.model_dump_json())
     print(catalog.version, len(tables), "张表", len(fields), "个字段", counts)
     print(
         "采信级别",

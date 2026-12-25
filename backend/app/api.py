@@ -21,7 +21,16 @@ from xlrd.compdoc import CompDocError
 from .assist import STRICT_RULES, Skip
 from .assist import preview as outbound
 from .catalog import CATALOG, REFERENCES
-from .domain import Candidate, Catalog, Metadata, RecordRow, Required, ReviewRequest
+from .domain import (
+    Candidate,
+    Catalog,
+    Metadata,
+    RecordRow,
+    Required,
+    ReviewRequest,
+    Tendencies,
+    with_tendencies,
+)
 from .llm import load_config
 from .runner import Runner, budget_left, current, start_of_day
 from .store import Conflict, RunState, Store, Task, TaskSummary
@@ -33,6 +42,18 @@ class TaskRequest(BaseModel):
     name: Required
     fields: list[Metadata] = Field(min_length=1, max_length=MAX_ROWS)
     demo: bool = Field(default=False, strict=True)
+    # 业务倾向由人工结果推导，带主观性，默认不启用，见 ADR 0008
+    tendencies: bool = Field(default=False, strict=True)
+
+
+class TendencyStatus(BaseModel):
+    available: bool
+    version: str = ""
+    fields: int = 0
+    terms: int = 0
+    grades: int = 0
+    # 未加载的原因，如未推导或与当前目录版本不符
+    issue: str = ""
 
 
 class ModelStatus(BaseModel):
@@ -70,11 +91,28 @@ class BatchResult(BaseModel):
     skipped: dict[int, str]
 
 
-def create_app(database: Path, catalog_path: Path | None = None, model: bool = True) -> FastAPI:
+def load_tendencies(path: Path | None, catalog: Catalog) -> tuple[Tendencies | None, str]:
+    if path is None or not path.is_file():
+        return None, "未推导业务倾向"
+    tendencies = Tendencies.model_validate_json(path.read_bytes())
+    if tendencies.baseCatalog != catalog.version:
+        return None, f"业务倾向基于目录 {tendencies.baseCatalog}，与当前目录不符，需重新推导"
+    return tendencies, ""
+
+
+def create_app(
+    database: Path,
+    catalog_path: Path | None = None,
+    model: bool = True,
+    tendencies_path: Path | None = None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.catalog = (
             Catalog.model_validate_json(catalog_path.read_bytes()) if catalog_path else REFERENCES
+        )
+        app.state.tendencies, app.state.tendency_issue = load_tendencies(
+            tendencies_path, app.state.catalog
         )
         app.state.store = Store(database)
         app.state.runner = Runner(app.state.store, load_config() if model else None)
@@ -114,10 +152,27 @@ def create_app(database: Path, catalog_path: Path | None = None, model: bool = T
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    @app.get("/api/tendencies")
+    def tendency_status() -> TendencyStatus:
+        tendencies = app.state.tendencies
+        if tendencies is None:
+            return TendencyStatus(available=False, issue=app.state.tendency_issue)
+        return TendencyStatus(
+            available=True,
+            version=tendencies.version,
+            fields=len(tendencies.fields),
+            terms=len(tendencies.terms),
+            grades=len(tendencies.grades),
+        )
+
     @app.post("/api/tasks", status_code=201)
     def create_task(request: TaskRequest) -> Task:
+        catalog = CATALOG if request.demo else app.state.catalog
+        if request.tendencies:
+            if request.demo or app.state.tendencies is None:
+                raise HTTPException(422, app.state.tendency_issue or "演示样例不使用业务倾向")
+            catalog = with_tendencies(catalog, app.state.tendencies)
         try:
-            catalog = CATALOG if request.demo else app.state.catalog
             return app.state.store.create(request.name, request.fields, catalog)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
@@ -276,4 +331,5 @@ if configured := os.getenv("TW_CATALOG"):
 app = create_app(
     Path(os.environ.get("TW_DATABASE", ".local/tasks.sqlite3")),
     catalog_path if configured or catalog_path.is_file() else None,
+    tendencies_path=Path(os.environ.get("TW_TENDENCIES", ".local/tendencies.json")),
 )
