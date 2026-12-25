@@ -1,10 +1,13 @@
 """全量流程回归：1,272 行输入经 API 建任务、重启恢复和导出，只输出聚合计数
 
-只读人工表的四列输入，不读标签和历史结果。用于验证流程覆盖，不是一致率评估
+只读人工表的四列输入，不读标签和历史结果。用于验证流程覆盖，不是一致率评估。
+同时记录各步骤耗时（秒），对照路线图第 8 节的性能预算，耗时含进程内 HTTP 与 SQLite 读写
 """
 
 import argparse
 import json
+import platform
+import time
 from collections import Counter
 from io import BytesIO
 from pathlib import Path
@@ -19,15 +22,27 @@ from scripts.audit_materials import MANUAL_FILE, METADATA, manual_rows
 
 
 def regress(fields: list[dict], catalog: Path | None, database: Path) -> dict:
+    timings = {}
+
+    def timed(name: str, action):
+        started = time.perf_counter()
+        result = action()
+        timings[name] = round(time.perf_counter() - started, 3)
+        return result
+
     with TestClient(create_app(database, catalog)) as client:
-        response = client.post("/api/tasks", json={"name": "全量回归", "fields": fields})
+        response = timed(
+            "create",
+            lambda: client.post("/api/tasks", json={"name": "全量回归", "fields": fields}),
+        )
         if response.status_code != 201:
             raise ValueError(f"建任务失败：{response.status_code} {response.text[:200]}")
         task = response.json()
-        exported = load_workbook(BytesIO(client.get(f"/api/tasks/{task['id']}/export").content))
+        content = timed("export", lambda: client.get(f"/api/tasks/{task['id']}/export").content)
+        exported = load_workbook(BytesIO(content))
     # 重新启动后读取，验证任务可恢复且与创建时一致
     with TestClient(create_app(database, catalog)) as client:
-        reopened = client.get(f"/api/tasks/{task['id']}").json()
+        reopened = timed("reopen", lambda: client.get(f"/api/tasks/{task['id']}").json())
         listed = client.get("/api/tasks", params={"limit": 1}).json()[0]
     rows = task["rows"]
     problems = []
@@ -55,6 +70,8 @@ def regress(fields: list[dict], catalog: Path | None, database: Path) -> dict:
         "reasons": dict(sorted(Counter(r["reason"] for r in rows if r["reason"]).items())),
         "termSources": dict(sorted(Counter(r["termSource"].split(" · ")[0] for r in rows).items())),
         "problems": problems,
+        "seconds": timings,
+        "machine": f"{platform.system()} {platform.machine()} · Python {platform.python_version()}",
     }
 
 

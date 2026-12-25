@@ -7,11 +7,11 @@
 | 位置 | 内容 | 是否进 Git |
 |---|---|---|
 | `docs/experiments/runs.csv` | 每次评估一行：区间、外发模式、变体、提示、目录、业务倾向版本、提交、token、耗时及各项指标的“命中/分母” | 是 |
-| `.local/evaluation/reports/*.json` | 每次评估的完整报告，含按待复核原因、分歧路径的聚合 | 否 |
+| `.local/evaluation/reports/*.json` | 每次评估的完整报告，含按待复核原因、分歧路径的聚合；`*-dev-ladder.json` 为开发集逐级对照 | 否 |
 | `.local/evaluation/model-*.jsonl` | 模型逐行输出缓存，按行号、外发模式、提示、目录和变体区分 | 否 |
 | `.local/evaluation/tendencies/` | 每版业务倾向及其逐项采纳与拒绝证据 | 否 |
 | `.local/catalogs/*.json` | 每版目录快照，对旧缓存重新评分时使用 | 否 |
-| `.local/evaluation/rainfall-v1.json`、`freeze-v1.json` | 开发集与留出集切分清单、留出集冻结记录 | 否 |
+| `.local/evaluation/rainfall-v1.json`、`freeze-v1.json`、`freeze-v2.json` | 开发集与留出集切分清单、留出集两次冻结记录 | 否 |
 | `.local/evaluation/manifest.json` | 以上本机文件的 SHA-256、缓存各条件行数和已知缺口 | 否 |
 
 `runs.csv` 只含聚合计数，不含字段明细、人工标签或模型输出。
@@ -19,8 +19,9 @@
 ## 生成与复现
 
 1. 评估：`uv run --locked python -m scripts.evaluate_model [--variant ...] [--tendencies .local/tendencies.json]`。非抽样运行会自动把报告写入 `.local/evaluation/reports/`，报告记录提交和推断代码是否有未提交改动。
-2. 汇总：`uv run --locked python -m scripts.export_experiments`，重写 `runs.csv`。
-3. 复现：检出报告中的提交，使用同版本目录快照和缓存，加 `--score-only` 评分，不调用模型。“代码未提交”为“是”的行不能由该提交复现，正式引用前应在提交后重跑评分。
+2. 逐级对照：`uv run --locked python -m scripts.ablate_development`，只读开发集和基线缓存，不调用模型。
+3. 汇总：`uv run --locked python -m scripts.export_experiments`，重写 `runs.csv`。
+4. 复现：检出报告中的提交，使用同版本目录快照和缓存，加 `--score-only` 评分，不调用模型。“代码未提交”为“是”的行不能由该提交复现，正式引用前应在提交后重跑评分。
 
 ## 作为论文附件
 
@@ -32,5 +33,5 @@
 
 - 2026-12-25 前的 v6 报告由当时任务输出补存，没有提交号；对应代码已合入 `6908695`（#16）。
 - M3.4（目录 `sl323-v2-1388e34592a451fa`、assist-v5）的宽松与严格报告未单独保存，聚合数见[评估文档](../evaluation.md#标准派生字段规则评估-v6)。逐行缓存仍在，但当时的目录快照未留存，按原提交重建得到的版本号不同，不能按原缓存键直接重评。
-- 内部留出集只评一次，报告只保留聚合数；按留出纪律不再评分。
+- 内部留出集 v1 的报告只保留聚合数。v2 冻结后评分一次，报告自动留存；此后留出集只作回归对照。
 - v6 之前的各轮没有记录推断耗时。
