@@ -166,3 +166,10 @@ def test_holdout_requires_matching_freeze(monkeypatch):
     monkeypatch.setattr(evaluate_model, "git", lambda *args: "backend/app/assist.py")
     with pytest.raises(ValueError, match="assist.py"):
         check_freeze(frozen, {**frozen, "commit": "b"})
+    # 不启用倾向的对照组总是允许；启用的倾向须与冻结记录一致，旧记录不含倾向即拒绝
+    check_freeze(frozen, {**frozen, "tendencies": None})
+    with pytest.raises(ValueError, match="业务倾向"):
+        check_freeze(frozen, {**frozen, "tendencies": "t1"})
+    check_freeze({**frozen, "tendencies": "t1"}, {**frozen, "tendencies": "t1"})
+    with pytest.raises(ValueError, match="业务倾向"):
+        check_freeze({**frozen, "tendencies": "t1"}, {**frozen, "tendencies": "t2"})

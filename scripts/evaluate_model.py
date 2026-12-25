@@ -2,7 +2,7 @@
 
 推断结果逐行写入本机 JSONL，按（行号、外发模式、提示版本、目录版本）缓存，中断后重跑只补缺失行。
 报告同时给出不含模型的规则流程指标。留出集只能在写入冻结记录后运行，推断代码、目录、
-提示或模型与冻结记录不符时拒绝，见 docs/evaluation.md
+提示、模型或启用的业务倾向与冻结记录不符时拒绝，见 docs/evaluation.md
 """
 
 import argparse
@@ -390,12 +390,17 @@ def git(*args: str) -> str:
 
 
 def freeze_state(catalog: Catalog, split: dict, model: str, base_url: str) -> dict:
-    """当前推断条件。推断代码有未提交改动时拒绝，冻结记录须对应已提交版本"""
+    """当前推断条件。推断代码有未提交改动时拒绝，冻结记录须对应已提交版本
+
+    目录记基础版本，业务倾向单列。冻结时启用的倾向即留出集允许启用的倾向，
+    不启用倾向的对照组共用同一份模型输出
+    """
     if git("status", "--porcelain", "--untracked-files=no", "--", *INFERENCE_PATHS):
         raise ValueError("推断代码有未提交的改动")
     return {
         "commit": git("rev-parse", "HEAD"),
-        "catalog": catalog.version,
+        "catalog": catalog.base,
+        "tendencies": catalog.tendencies.version if catalog.tendencies else None,
         "promptVersion": PROMPT_VERSION,
         "model": model,
         # 不保存可能含内网主机名的地址，只固定地址摘要以识别服务切换
@@ -411,6 +416,7 @@ def check_freeze(frozen: dict, current: dict) -> None:
         for k in ("catalog", "promptVersion", "model", "endpointFingerprint", "split")
         if frozen[k] != current[k]
     ]
+    check_tendencies(frozen, current.get("tendencies"))
     if changed:
         raise ValueError(f"与冻结记录不一致：{', '.join(changed)}")
     if frozen["commit"] != current["commit"]:
@@ -419,6 +425,12 @@ def check_freeze(frozen: dict, current: dict) -> None:
         )
         if diff:
             raise ValueError(f"冻结后推断代码有改动：{diff.replace(chr(10), ', ')}")
+
+
+def check_tendencies(frozen: dict, version: str | None) -> None:
+    # 不启用倾向总是允许；启用时须是冻结记录中的同一版本，旧记录没有该项即不允许
+    if version is not None and frozen.get("tendencies") != version:
+        raise ValueError(f"业务倾向 {version} 未随冻结记录固定")
 
 
 def main() -> None:
@@ -455,8 +467,6 @@ def main() -> None:
         split = json.loads(args.split.read_text(encoding="utf-8"))
         catalog = Catalog.model_validate_json(args.catalog.read_text(encoding="utf-8"))
         if args.tendencies:
-            if holdout:
-                parser.exit(1, "业务倾向未经冻结，留出集不启用\n")
             tendencies = Tendencies.model_validate_json(args.tendencies.read_text("utf-8"))
             catalog = with_tendencies(catalog, tendencies)
         config = None if args.score_only else load_config()
@@ -477,6 +487,10 @@ def main() -> None:
             if not args.freeze.is_file():
                 parser.exit(1, "留出集须先用 --write-freeze 写入冻结记录\n")
             frozen = json.loads(args.freeze.read_text(encoding="utf-8"))
+            if catalog.base != frozen["catalog"]:
+                raise ValueError("目录与冻结记录不一致")
+            # 只评分时也要核对，防止对缓存套用未冻结的倾向
+            check_tendencies(frozen, catalog.tendencies.version if catalog.tendencies else None)
             if config is not None:
                 check_freeze(frozen, freeze_state(catalog, split, config.model, config.base_url))
         ids = split["partitions"][args.partition]
