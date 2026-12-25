@@ -23,6 +23,7 @@ from scripts.audit_materials import RULE_COLUMNS
 from scripts.build_catalog import (
     TABLE_PATHS,
     apply_published_review,
+    field_rules,
     import_rules,
     load_references,
     table_references,
@@ -378,3 +379,49 @@ def test_loaded_catalog_review_snapshot_and_export(tmp_path):
         ).json()
         assert not revised["relatedTerm"] and revised["status"] == "已匹配"
         assert revised["result"]["source"] == "示例行"
+
+
+def test_field_rules_derive_from_standard_elements_only():
+    catalog = sample_catalog()
+    hydro = Candidate(
+        path="水利业务数据 / 水文 / 实时",
+        grade=2,
+        source="A.1 · 按所属表推定：第 6 章",
+        reference=True,
+    )
+    catalog.tableReferences = {"ST_EX_R": hydro}
+    catalog.fields["ST_EX_R.STCD"] = catalog.fields["ST_EX_R.Z"].model_copy(
+        update={"name": "测站编码"}
+    )
+    catalog.fields["ST_EX_R.ICE"] = catalog.fields["ST_EX_R.Z"].model_copy(
+        update={"name": "冰流量"}
+    )
+    catalog.fields["ST_EX_R.Q"] = catalog.fields["ST_EX_R.Z"].model_copy(
+        update={"name": "流量", "caution": "待核"}
+    )
+    rules = field_rules(catalog)
+    # 编码类字段和待核字段不派生，要素按顺序取第一个命中项
+    assert set(rules) == {"ST_EX_R.Z", "ST_EX_R.ICE"}
+    assert "「水位」" in rules["ST_EX_R.Z"].source and "「冰情」" in rules["ST_EX_R.ICE"].source
+    assert rules["ST_EX_R.Z"].grade == 2 and not rules["ST_EX_R.Z"].reference
+    assert "规则库无该路径，取最低参考" in rules["ST_EX_R.Z"].source
+    # 规则库有同路径规则时取常用级别
+    catalog.rules["其他"] = [Candidate(path=hydro.path, grade=3, source="规则")] * 2
+    assert field_rules(catalog)["ST_EX_R.Z"].grade == 3
+
+
+def test_field_rule_applies_to_own_table_and_yields_to_rule_library():
+    catalog = sample_catalog()
+    catalog.rules = {}
+    rule = Candidate(path="水利业务数据 / 水文 / 实时", grade=2, source="标准派生")
+    catalog.fieldRules = {"ST_EX_R.Z": rule}
+    catalog.fieldIndex = {"Z": "ST_EX_R.Z"}
+    meta = Metadata(id=1, table="st_ex_r", code="z", note="", tableNote="")
+    row = classify(meta, catalog)
+    assert row.status == "已匹配" and row.result == rule
+    # 等价映射得到同一术语时不适用，派生依据是字段所在的标准表
+    row = classify(meta.model_copy(update={"table": "ST_EX_COPY"}), catalog)
+    assert row.term == "示例表-水位" and row.status == "待复核" and not row.candidates
+    # 规则库有完整术语时以规则库为准
+    catalog.rules["示例表-水位"] = [Candidate(path="丙", grade=3, source="规则")]
+    assert classify(meta, catalog).result.path == "丙"

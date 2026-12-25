@@ -1,9 +1,20 @@
-"""开发集评估脚本：合成数据与假模型，不读材料、不发请求"""
+"""模型评估脚本：合成数据与假模型，不读材料、不发请求"""
+
+import pytest
 
 from backend.app.domain import Candidate, Catalog, StandardField
 from backend.app.llm import Reply
 from backend.app.suggestions import ModelSettings
-from scripts.evaluate_model import infer, path_key, record_rows, sample, score
+from scripts import evaluate_model
+from scripts.evaluate_model import (
+    check_freeze,
+    infer,
+    path_key,
+    pipeline,
+    record_rows,
+    sample,
+    score,
+)
 
 
 def catalog():
@@ -78,3 +89,47 @@ def test_path_key_and_sample():
     data = catalog()
     rows = record_rows(SOURCE, SOURCE, data)
     assert [r.id for r in sample(rows, 1)] == [2, 3]
+
+
+def test_pipeline_metrics_follow_roadmap_denominators():
+    data = catalog()
+    data.rules["示例表-水位"] = [
+        Candidate(path="水利业务数据 / 水文 / 实时", grade=2, source="规则")
+    ]
+    source = {**SOURCE, 4: {"表名": "ST_EX_R", "表描述": "", "字段名": "Z", "字段描述": ""}}
+    rows = record_rows(source, source, data)
+    labels = {
+        2: {"业务术语": "示例表-水位", "分类": "水利业务数据-水文-实时", "分级": "2级"},
+        3: {"业务术语": "", "分类": "", "分级": ""},
+        4: {"业务术语": "其他", "分类": "", "分级": ""},
+    }
+    report = pipeline(rows, labels)
+    assert report["term_confirmed"] == {"hit": 2, "total": 3, "rate": 0.6667}
+    assert report["term_agreement"]["hit"] == 1 and report["term_agreement"]["total"] == 2
+    assert report["stage2_completed"]["hit"] == 2 and report["coverage"]["total"] == 3
+    # 缺标签的行不进入一致率分母
+    assert report["completed_joint"] == {"hit": 1, "total": 1, "rate": 1.0}
+    assert report["labeled_joint"]["total"] == 1
+    assert report["pending"] == {"待确认": 1}
+
+
+def test_holdout_requires_matching_freeze(monkeypatch):
+    frozen = {
+        "commit": "a",
+        "catalog": "c1",
+        "promptVersion": "p1",
+        "model": "m",
+        "endpointFingerprint": "e1",
+        "split": "s",
+    }
+    check_freeze(frozen, dict(frozen))
+    with pytest.raises(ValueError, match="catalog"):
+        check_freeze(frozen, {**frozen, "catalog": "c2"})
+    with pytest.raises(ValueError, match="endpointFingerprint"):
+        check_freeze(frozen, {**frozen, "endpointFingerprint": "e2"})
+    # 提交前进时只要推断代码未改即可
+    monkeypatch.setattr(evaluate_model, "git", lambda *args: "")
+    check_freeze(frozen, {**frozen, "commit": "b"})
+    monkeypatch.setattr(evaluate_model, "git", lambda *args: "backend/app/assist.py")
+    with pytest.raises(ValueError, match="assist.py"):
+        check_freeze(frozen, {**frozen, "commit": "b"})

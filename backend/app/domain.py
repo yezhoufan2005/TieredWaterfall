@@ -78,6 +78,8 @@ class Catalog(BaseModel):
     tableReferences: dict[str, Candidate] = Field(default_factory=dict)
     # SL 323 附录 B 字段索引，字段标识对应首次定义它的标准字段键
     fieldIndex: dict[str, str] = Field(default_factory=dict)
+    # 从两份标准派生的字段级规则，键为标准字段键。只对本表定义的字段生效，见 ADR 0006
+    fieldRules: dict[str, Candidate] = Field(default_factory=dict)
 
 
 class ReviewRequest(BaseModel):
@@ -142,8 +144,19 @@ def decide(
     term = last.term if last else original
     candidates = catalog.rules.get(term_key(term), []) if term else []
     related = ""
+    key = f"{field.table}.{field.code}".upper()
+    standard = catalog.fields.get(key)
+    # 派生依据是字段所在的标准表，等价映射或人工改过的术语不适用
+    if (
+        term
+        and not candidates
+        and key in catalog.fieldRules
+        and standard
+        and term_key(term) == term_key(f"{standard.tableName}-{standard.name}")
+    ):
+        candidates = [catalog.fieldRules[key]]
     # 仅使用标准字段名召回，不从任意术语截取后缀。同名不证明业务对象相同
-    if term and not candidates:
+    elif term and not candidates:
         if field_name:
             candidates = catalog.rules.get(term_key(field_name), [])
             if candidates:
