@@ -16,13 +16,14 @@ from scripts.sl323 import field_index, parse_standard, read_pages
 SLT864_FILE = "SLT864-2026水利数据分类分级规则.pdf"
 # 正式出版的扫描件，没有文本层，用于逐项核对可搜索版
 PUBLISHED_FILE = "实时雨水情数据库表结构与标识符.pdf"
-# 表级参考只说明表的业务环节，键为 SL/T 864 表 A.1 路径，值为 SL 323 所在章、来源说明和表集合
+# 表级参考只说明表的业务环节，每项为 SL/T 864 表 A.1 路径、SL 323 所在章、来源说明和表集合
 # 水文子类按 SL 323 表 2 的表编号一级码区分：第 6 章实时信息类、第 7 章预报信息类。
-# 第 8 章统计信息类是多年同期均值和特征值系列，属 SL/T 864 第 3.8 节的衍生数据，
-# 不是实时、预报或预警，归整编。第 5 章只收录测站基本属性表，其字段与表 A.1 水文测站的示例一致。
+# 第 8 章统计信息类由实时数据统计而来，SL/T 864 未定义整编，按第 5.3 条 c 款沿用实时，见 ADR 0007。
+# 第 5 章只收录测站基本属性表，其字段与表 A.1 水文测站的示例一致。
 # 主要要素不在表 A.1 水文示例内或三级分类不唯一的表不收录，取舍见材料文档
-TABLE_PATHS = {
-    "水利业务数据 / 水文 / 实时": (
+TABLE_PATHS = (
+    (
+        "水利业务数据 / 水文 / 实时",
         "6",
         "第 6 章实时信息类表",
         {
@@ -34,21 +35,34 @@ TABLE_PATHS = {
             *("ST_QLICEINF_R", "ST_QTICEINF_R", "ST_SOIL_R"),
         },
     ),
-    "水利业务数据 / 水文 / 预报": (
+    (
+        "水利业务数据 / 水文 / 预报",
         "7",
         "第 7 章预报信息类表",
         {"ST_FORECAST_F", "ST_TDFR_F", "ST_ASTROTD_F", "ST_SEDFR_F", "ST_ICEFR_F"},
     ),
-    "水利业务数据 / 水文 / 整编": (
+    (
+        "水利业务数据 / 水文 / 实时",
         "8",
-        "第 8 章统计信息类表，多年统计系列按衍生数据归整编",
+        "第 8 章统计信息类表，由实时数据统计而来，按 SL/T 864 第 5.3 条 c 款沿用实时",
         {
             *("ST_PDDMYAV_S", "ST_PDMMYSQ_S", "ST_PDMMYAV_S"),
             *("ST_RVDAYMYAV_S", "ST_RVDMMYSQ_S", "ST_RVDMMYAV_S"),
             *("ST_RVDMEVSQ_S", "ST_RVYEVSQ_S", "ST_RSVRMYAV_S"),
         },
     ),
-    "水利基础数据 / 监测站（点） / 水文测站": ("5", "第 5 章测站基本属性表", {"ST_STBPRP_B"}),
+    ("水利基础数据 / 监测站（点） / 水文测站", "5", "第 5 章测站基本属性表", {"ST_STBPRP_B"}),
+)
+# 标准只给最低参考、未明确具体级别时采信人工，值为级别和依据，见 ADR 0007。
+# 人工计数只取开发集，留出集不参与策展
+ADOPTED_GRADES = {
+    "水利业务数据 / 水文 / 实时": (
+        3,
+        (
+            "表 A.1 只给最低参考 2 级，附录 A 允许按实际调整，第 6.2 节未明确具体级别；"
+            "开发集人工标为实时的 150 行中 149 行为 3 级，采信人工"
+        ),
+    ),
 }
 # 字段名中的关键字对应 SL/T 864 表 A.1 水文的示例要素，按顺序取第一个命中项。
 # 墒情在 SL 323 墒情表中记为各深度含水率，冰情要素先于水位、流量匹配，如“冰流量”
@@ -176,7 +190,7 @@ def table_references(tables: list[dict], references: list[dict]) -> dict[str, Ca
     chapters = {item["table"]: item["chapter"].split(".")[0] for item in tables}
     entries = {item["path"]: item for item in references}
     result = {}
-    for path, (chapter, label, names) in TABLE_PATHS.items():
+    for path, chapter, label, names in TABLE_PATHS:
         if path not in entries:
             continue
         if any(chapters.get(name) != chapter for name in names):
@@ -194,7 +208,8 @@ def field_rules(catalog: Catalog) -> dict[str, Candidate]:
     """从两份标准派生字段级规则，键为标准字段键，见 ADR 0006
 
     水文表中名称含表 A.1 示例要素的字段，以及测站基本属性表的全部字段，按所属表的表级参考路径
-    取规则库同路径常用级别，规则库无该路径时取最低参考。编码、时间、标志等其余字段不派生，仍待复核
+    取常用级别：有采信级别时取采信级别，其次取规则库同路径常用级别，都没有时取最低参考。
+    编码、时间、标志等其余字段不派生，仍待复核
     """
     paths = allowed_paths(catalog)
     ruled = {c.path for options in catalog.rules.values() for c in options if not c.reference}
@@ -211,7 +226,12 @@ def field_rules(catalog: Catalog) -> dict[str, Candidate]:
                 continue
             basis = f"字段名含表 A.1 水文示例要素「{element}」"
         grade = paths[stage.path].usual
-        how = "规则库同路径常用级别" if stage.path in ruled else "规则库无该路径，取最低参考"
+        if stage.path in catalog.adoptedGrades:
+            how = "采信人工级别，见 ADR 0007"
+        elif stage.path in ruled:
+            how = "规则库同路径常用级别"
+        else:
+            how = "规则库无该路径，取最低参考"
         reference = stage.source.split(" · 按所属表推定")[0]
         source = f"标准派生 · {field.tableName}-{field.name}：{basis} · {reference} · 取 {grade} 级（{how}）"
         result[key] = Candidate(path=stage.path, grade=grade, source=source)
@@ -265,11 +285,16 @@ def main() -> None:
         rules.setdefault(term_key(term), candidates)
     stages = table_references(tables, references)
     catalog = Catalog(
-        version="sl323-v2",
+        version="sl323-v3",
         fields=fields,
         rules=rules,
         tableReferences=stages,
         fieldIndex=index,
+        adoptedGrades={
+            path: Candidate(path=path, grade=grade, source=f"采信人工 · {basis}")
+            for path, (grade, basis) in ADOPTED_GRADES.items()
+            if path in minimums
+        },
         **reference_data,
     )
     catalog.fieldRules = field_rules(catalog)
@@ -292,13 +317,22 @@ def main() -> None:
         "standardReferences": [item.model_dump() for item in catalog.standardReferences],
         "gradeFactors": [item.model_dump() for item in catalog.gradeFactors],
         "importanceReferences": [item.model_dump() for item in catalog.importanceReferences],
+        "adoptedGrades": {path: item.model_dump() for path, item in catalog.adoptedGrades.items()},
     }
     output = Path(".local")
     output.mkdir(exist_ok=True)
     save(output / f"{catalog.version}.json", json.dumps(report, ensure_ascii=False, indent=2))
     save(output / "catalog.json", catalog.model_dump_json())
     print(catalog.version, len(tables), "张表", len(fields), "个字段", counts)
-    print("按标准提级", len(raised), "行，扩展分类项", len(extensions), "条")
+    print(
+        "采信级别",
+        len(catalog.adoptedGrades),
+        "条，按标准提级",
+        len(raised),
+        "行，扩展分类项",
+        len(extensions),
+        "条",
+    )
 
 
 if __name__ == "__main__":

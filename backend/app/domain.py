@@ -80,6 +80,8 @@ class Catalog(BaseModel):
     fieldIndex: dict[str, str] = Field(default_factory=dict)
     # 从两份标准派生的字段级规则，键为标准字段键。只对本表定义的字段生效，见 ADR 0006
     fieldRules: dict[str, Candidate] = Field(default_factory=dict)
+    # 标准只给最低参考、未明确具体级别时采信的人工级别，键为表 A.1 路径，见 ADR 0007
+    adoptedGrades: dict[str, Candidate] = Field(default_factory=dict)
 
 
 class ReviewRequest(BaseModel):

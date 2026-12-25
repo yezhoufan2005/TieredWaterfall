@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from collections import Counter
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +33,12 @@ INFERENCE_PATHS = ("backend/app", "scripts/evaluate_model.py", "scripts/audit_ma
 # 映射口径：两侧一级类名按 SL/T 864 第 5.1 节统一后比较，人工标签沿用“行政管理数据”等旧称。
 # 只作单列的诊断口径，论文主指标仍按原文比较
 PREFIXES = {"基础数据": "水利基础数据", "业务数据": "水利业务数据", "行政管理数据": "管理数据"}
+# 仅收入已按两份标准逐项核对且用户已批准的人工分类裁定，不自动归并其余历史路径
+ADJUDICATED_ALIASES = {
+    "水利业务数据-水资源-水域岸线": "水利业务数据 / 河湖管理 / 水域岸线",
+    "水利业务数据-水利工程-挡潮": "水利业务数据 / 水利水电工程 / 挡潮",
+    "水利业务数据-水利工程-防洪": "水利业务数据 / 水利水电工程 / 防洪",
+}
 
 
 def record_rows(source: dict[int, dict[str, str]], ids: Iterable[int], catalog: Catalog):
@@ -62,8 +69,19 @@ def sample(rows: list[RecordRow], size: int) -> list[RecordRow]:
     return sorted(picked, key=lambda r: r.id)
 
 
-def cache_key(row_id: int, settings: ModelSettings, catalog: Catalog) -> str:
-    return f"{row_id}|{settings.disclosure}|{PROMPT_VERSION}|{catalog.version}"
+def cache_key(
+    row_id: int,
+    settings: ModelSettings,
+    catalog: Catalog,
+    review_thinking_disabled: bool = False,
+    skip_reference_review: bool = False,
+    cache_paths_in_system: bool = False,
+) -> str:
+    variant = (
+        f"review-thinking-off={review_thinking_disabled}|skip-reference={skip_reference_review}"
+        f"|cache-static-paths={cache_paths_in_system}"
+    )
+    return f"{row_id}|{settings.disclosure}|{PROMPT_VERSION}|{catalog.version}|{variant}"
 
 
 def infer(
@@ -73,7 +91,10 @@ def infer(
     settings: ModelSettings,
     call,
     cache: Path,
-    concurrency: int = 4,
+    concurrency: int = 8,
+    review_thinking_disabled: bool = False,
+    skip_reference_review: bool = False,
+    cache_paths_in_system: bool = False,
 ) -> list[dict]:
     """逐行生成建议并追加到缓存。call 为 None 时只读缓存。服务不可用时停止，已完成的行保留"""
     done = {}
@@ -86,7 +107,15 @@ def infer(
         for r in rows
         if call is not None
         and r.status in ("待确认", "待复核")
-        and cache_key(r.id, settings, catalog) not in done
+        and cache_key(
+            r.id,
+            settings,
+            catalog,
+            review_thinking_disabled,
+            skip_reference_review,
+            cache_paths_in_system,
+        )
+        not in done
     ]
     lock = threading.Lock()
     stop = threading.Event()
@@ -95,15 +124,29 @@ def infer(
         if stop.is_set():
             return
         item = {
-            "key": cache_key(row.id, settings, catalog),
+            "key": cache_key(
+                row.id,
+                settings,
+                catalog,
+                review_thinking_disabled,
+                skip_reference_review,
+                cache_paths_in_system,
+            ),
             "id": row.id,
             "status": row.status,
             "reason": row.reason,
         }
         try:
-            item["suggestion"] = suggest(row, catalog, context, settings, call).model_dump(
-                mode="json"
-            )
+            item["suggestion"] = suggest(
+                row,
+                catalog,
+                context,
+                settings,
+                call,
+                review_thinking_disabled,
+                skip_reference_review,
+                cache_paths_in_system,
+            ).model_dump(mode="json")
         except Skip as skip:
             item["skip"] = str(skip)
         except ServiceError as error:
@@ -119,7 +162,17 @@ def infer(
 
     with ThreadPoolExecutor(max_workers=concurrency) as pool:
         list(pool.map(one, todo))
-    keys = {cache_key(r.id, settings, catalog) for r in rows}
+    keys = {
+        cache_key(
+            r.id,
+            settings,
+            catalog,
+            review_thinking_disabled,
+            skip_reference_review,
+            cache_paths_in_system,
+        )
+        for r in rows
+    }
     return [item for key, item in done.items() if key in keys]
 
 
@@ -128,6 +181,36 @@ def path_key(path: str, mapped: bool = False) -> str:
     if mapped and parts:
         parts[0] = PREFIXES.get(parts[0], parts[0])
     return comparison_key("-".join(parts))
+
+
+def adjudicate_labels(
+    rows: list[RecordRow], labels: dict[int, dict[str, str]], catalog: Catalog
+) -> tuple[dict[int, dict[str, str]], dict[str, int]]:
+    """仅应用有标准出处的人工标签裁定。未逐项确认的行不进入标准裁定口径"""
+    reviewed = {row_id: dict(label) for row_id, label in labels.items()}
+    by_id = {row.id: row for row in rows}
+    counts: Counter[str] = Counter()
+    minimums = {item.path: item.minimumGrade for item in catalog.standardReferences}
+    for row_id, label in reviewed.items():
+        row = by_id.get(row_id)
+        if row is None or not label.get("分类") or grade_of(label.get("分级", "")) is None:
+            continue
+        raw_path = label["分类"]
+        canonical = path_key(raw_path, True)
+        alias = ADJUDICATED_ALIASES.get(canonical)
+        derived = next((c for c in row.candidates if c.source.startswith("标准派生")), None)
+        table_reference = catalog.tableReferences.get(row.table.upper())
+        if derived and table_reference:
+            label["分类"] = derived.path
+            label["分级"] = f"{derived.grade}级"
+            counts["字段级标准证据裁定"] += 1
+        elif alias:
+            label["分类"] = alias
+            label["分级"] = f"{max(grade_of(label['分级']), minimums.get(alias, 1))}级"
+            counts["末级名称对应表 A.1"] += 1
+        else:
+            counts["未裁定"] += 1
+    return reviewed, dict(sorted(counts.items()))
 
 
 def grade_of(label: str) -> int | None:
@@ -148,6 +231,7 @@ def score(
     reachable_mapped = {path_key(p, True) for p in allowed_paths(catalog)}
     outcome: Counter[str] = Counter()
     tokens = 0
+    cached_tokens = 0
     term = Counter()
     stage2 = Counter()
     by_reason: dict[str, Counter] = {}
@@ -162,6 +246,7 @@ def score(
             continue
         s = item["suggestion"]
         tokens += s["tokens"]
+        cached_tokens += s.get("cachedTokens", 0)
         if s["error"]:
             outcome[f"{item['status']} · 失败"] += 1
             continue
@@ -226,6 +311,7 @@ def score(
     return {
         "rows": len(items),
         "tokens": tokens,
+        "cached_prompt_tokens": cached_tokens,
         "outcomes": dict(sorted(outcome.items())),
         "term": {
             "agreement": rate(term["hit"], term["total"]),
@@ -335,15 +421,21 @@ def main() -> None:
         "--write-freeze", action="store_true", help="按当前代码、目录、提示和模型写入冻结记录后退出"
     )
     parser.add_argument("--disclosure", choices=("宽松", "严格"), default="宽松")
-    parser.add_argument("--concurrency", type=int, default=6)
+    parser.add_argument("--concurrency", type=int, default=8)
     parser.add_argument("--score-only", action="store_true", help="只对缓存评分，不调用模型")
+    parser.add_argument(
+        "--variant",
+        choices=("optimized", "baseline", "thinking-only", "skip-only", "cache-only"),
+        default="baseline",
+        help="开发集隔离对照；baseline 为原行为，其余每项单独启用一个提速变化",
+    )
     parser.add_argument("--sample", type=int, default=0, help="每个待处理类别按行号步长抽取的行数")
     args = parser.parse_args()
     holdout = args.partition == "holdout"
     if holdout and args.sample:
         parser.exit(1, "留出集不抽样\n")
     name = {"development": "dev", "holdout": "holdout"}[args.partition]
-    cache = args.cache or Path(f".local/evaluation/model-{name}.jsonl")
+    cache = args.cache or Path(f".local/evaluation/model-{name}-v6-{args.variant}.jsonl")
     try:
         split = json.loads(args.split.read_text(encoding="utf-8"))
         catalog = Catalog.model_validate_json(args.catalog.read_text(encoding="utf-8"))
@@ -372,10 +464,31 @@ def main() -> None:
         rows = sample(context, args.sample) if args.sample else context
         settings = ModelSettings(disclosure=args.disclosure)
         call = None if config is None else ChatClient(config).complete
-        items = infer(rows, context, catalog, settings, call, cache, args.concurrency)
+        started = time.monotonic()
+        items = infer(
+            rows,
+            context,
+            catalog,
+            settings,
+            call,
+            cache,
+            args.concurrency,
+            args.variant in ("optimized", "thinking-only"),
+            args.variant in ("optimized", "skip-only"),
+            args.variant in ("optimized", "cache-only"),
+        )
         # 推断完成后才读取标签
         labels = manual_rows(args.materials / MANUAL_FILE, ("表名", "字段名", *LABELS))
+        reviewed, adjudication = adjudicate_labels(context, labels, catalog)
         report = {"pipeline": pipeline(context, labels), **score(items, rows, labels, catalog)}
+        report["duration_seconds"] = round(time.monotonic() - started, 2)
+        report["source_adjudication"] = adjudication
+        report["pipeline_standard_adjudicated"] = pipeline(context, reviewed)
+        source_score = score(items, rows, reviewed, catalog)
+        report["source_adjudicated_model"] = {
+            "classification": source_score["classification"],
+            "by_reason": source_score["by_reason"],
+        }
     except (OSError, KeyError, ValueError, XLRDError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"评估失败：{error}\n")
     report.update(

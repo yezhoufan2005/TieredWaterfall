@@ -43,7 +43,7 @@ CATALOG = Catalog(
             Candidate(path="水利基础数据 / 江河湖泊 / 流域", grade=2, source="合成规则 · D03")
         ],
         "日平均流量": [
-            Candidate(path="水利业务数据 / 水文 / 整编", grade=3, source="合成规则 · D04")
+            Candidate(path="水利业务数据 / 水文 / 实时", grade=3, source="合成规则 · D04")
         ],
     },
 )

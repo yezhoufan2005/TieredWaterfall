@@ -78,7 +78,7 @@ export function ModelDialog({ task, run, busy, close, start, cancel, batch }: {
       {!running && !!failed.length && <Button icon={<RefreshCw size={14}/>} disabled={busy}
         onClick={() => start(failed.map(r => r.id), true)}>重试失败的 {failed.length} 条</Button>}
     </div>
-    <p className="muted">待确认行建议业务术语，待复核行建议分类路径和级别。每条建议另经一次模型审查，结果只作建议，采纳前须人工填写依据</p>
+    <p className="muted">待确认行建议业务术语，待复核行建议分类路径和级别。分类分级建议按模型审查结果与人工复核区分；“仅标准参考”可按设置跳过模型审查，但仍需人工判断，采纳时须填写依据</p>
 
     <h3 className="model-heading">批量采纳</h3>
     {ready.length ? <>
@@ -151,11 +151,12 @@ export function SuggestionView({ task, row, suggestion, configured, running, gen
       {adopted ? <p className="source"><CheckCheck size={14}/>已采纳该建议，见复核记录</p>
         : !valid && <p className="notice">该字段在生成建议后已被复核或修改术语，建议已失效</p>}
       <strong>{term ? term.term : proposal && `${proposal.path} · ${proposal.grade} 级`}</strong>
-      {assessment && <span className="assessment" data-status={assessment.status}>审查{assessment.status}</span>}
+      {assessment && <span className="assessment" data-status={assessment.status}>{assessment.status === '未审查' ? '未审查' : `审查${assessment.status}`}</span>}
       {term && <p>{term.reason}</p>}
       {proposal && <><p><b>分类理由</b> {proposal.classification_reason}</p><p><b>定级理由</b> {proposal.grading_reason}</p></>}
-      {assessment?.feedback && <p className="muted">审查意见：{assessment.feedback}</p>}
+      {assessment?.feedback && <p className="muted">{assessment.status === '未审查' ? '跳过说明：' : '审查意见：'}{assessment.feedback}</p>}
       <p className="source">引用 {(term ?? proposal)?.evidence_ids.join('、')} · {suggestion.model} · {suggestion.promptVersion} · {suggestion.disclosure}模式 · {number.format(suggestion.tokens)} token{suggestion.rounds > 1 && ` · ${suggestion.rounds} 轮`}</p>
+      {valid && <p className="notice">{assessment?.status === '未审查' ? '该建议未经过模型审查，采纳前请自行核对标准依据' : assessment?.status !== '通过' ? '模型审查未通过，采纳前请自行核对并承担判断责任' : ''}</p>}
       {valid && <Button className="adopt" icon={<CheckCheck size={15}/>} onClick={adopt}>采纳建议</Button>}
     </>}
     {pending && <details className="evidence" onToggle={e => {
@@ -185,7 +186,7 @@ export function AdoptDialog({ row, suggestion, busy, close, save }: {
     <p className="code">{row.table}.{row.code}</p>
     <strong>{term ? `业务术语：${term.term}` : proposal && `${proposal.path} · ${proposal.grade} 级`}</strong>
     <p className="muted">{term ? '采纳后按新术语重新判定分类分级' : '采纳后状态为已复核'}，复核记录保留模型与提示版本</p>
-    {suggestion.assessment?.status !== '通过' && <p className="notice">模型审查结论为「{suggestion.assessment?.status}」，请核实审查意见后再采纳</p>}
+    {suggestion.assessment?.status !== '通过' && <p className="notice">{suggestion.assessment?.status === '未审查' ? '该建议跳过了模型审查，请自行核对标准依据后再采纳' : `模型审查结论为「${suggestion.assessment?.status}」，请核实意见后再采纳`}</p>}
     <label htmlFor="adopt-reason">复核依据</label>
     <Input.TextArea id="adopt-reason" rows={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/>
   </Modal>

@@ -248,7 +248,7 @@ def create_app(database: Path, catalog_path: Path | None = None, model: bool = T
             elif not current(suggestion, row):
                 skipped[row_id] = "没有有效建议"
             elif suggestion.assessment is None or suggestion.assessment.status != "通过":
-                skipped[row_id] = "模型审查未通过"
+                skipped[row_id] = "模型审查未通过或未审查"
             else:
                 try:
                     adopted.append(adopt_one(task, row_id, len(row.history), request.reason))
