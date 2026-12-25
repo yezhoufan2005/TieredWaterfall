@@ -155,9 +155,7 @@ def test_only_standard_reference_skips_assessment_without_approving():
         "evidence_ids": ["S"],
     }
     script = Script(classify=[proposal])
-    result = suggest(
-        row(), catalog(), [], ModelSettings(), script, skip_reference_review=True
-    )
+    result = suggest(row(), catalog(), [], ModelSettings(), script, skip_reference_review=True)
     assert not result.error
     assert result.assessment.status == "未审查"
     assert "仅标准参考" in result.assessment.feedback
@@ -265,7 +263,10 @@ def test_run_adopt_and_stale_suggestions(client):
         "4": "没有有效建议"
     }
     adopted = {r["id"]: r for r in result["adopted"]}
-    assert client.get(f"/api/tasks/{task['id']}").json()["suggestions"]["2"]["assessment"]["status"] == "通过"
+    assert (
+        client.get(f"/api/tasks/{task['id']}").json()["suggestions"]["2"]["assessment"]["status"]
+        == "通过"
+    )
     assert adopted[2]["status"] == "已复核" and adopted[2]["result"]["grade"] == 3
     assert adopted[2]["history"][0]["adopted"] == f"fake-model · {PROMPT_VERSION}"
     assert adopted[3]["term"] == "示例表-测站编码" and adopted[3]["status"] == "已匹配"

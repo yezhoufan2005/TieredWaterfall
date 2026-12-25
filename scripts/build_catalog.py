@@ -324,7 +324,15 @@ def main() -> None:
     save(output / f"{catalog.version}.json", json.dumps(report, ensure_ascii=False, indent=2))
     save(output / "catalog.json", catalog.model_dump_json())
     print(catalog.version, len(tables), "张表", len(fields), "个字段", counts)
-    print("采信级别", len(catalog.adoptedGrades), "条，按标准提级", len(raised), "行，扩展分类项", len(extensions), "条")
+    print(
+        "采信级别",
+        len(catalog.adoptedGrades),
+        "条，按标准提级",
+        len(raised),
+        "行，扩展分类项",
+        len(extensions),
+        "条",
+    )
 
 
 if __name__ == "__main__":
