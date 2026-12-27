@@ -59,6 +59,7 @@ def summarise(path: Path) -> dict:
         "失败": sum(v for k, v in report.get("outcomes", {}).items() if k.endswith("失败")),
         "token": report.get("tokens", ""),
         "缓存token": report.get("cached_prompt_tokens", ""),
+        "调用次数": report.get("calls", ""),
         # 仅缓存评分的运行没有推断耗时
         "耗时秒": report.get("duration_seconds", "")
         if report.get("duration_seconds", 0) > 1

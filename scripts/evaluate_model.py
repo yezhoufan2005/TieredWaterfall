@@ -76,11 +76,15 @@ def cache_key(
     review_thinking_disabled: bool = False,
     skip_reference_review: bool = False,
     cache_paths_in_system: bool = False,
+    term_review_thinking_disabled: bool = False,
 ) -> str:
     variant = (
         f"review-thinking-off={review_thinking_disabled}|skip-reference={skip_reference_review}"
         f"|cache-static-paths={cache_paths_in_system}"
     )
+    # 只在启用时追加，旧基线缓存的键保持不变
+    if term_review_thinking_disabled:
+        variant += "|term-review-thinking-off=True"
     return f"{row_id}|{settings.disclosure}|{PROMPT_VERSION}|{prompt_catalog(catalog)}|{variant}"
 
 
@@ -105,6 +109,7 @@ def infer(
     review_thinking_disabled: bool = False,
     skip_reference_review: bool = False,
     cache_paths_in_system: bool = False,
+    term_review_thinking_disabled: bool = False,
 ) -> list[dict]:
     """逐行生成建议并追加到缓存。call 为 None 时只读缓存。服务不可用时停止，已完成的行保留"""
     done = {}
@@ -124,6 +129,7 @@ def infer(
             review_thinking_disabled,
             skip_reference_review,
             cache_paths_in_system,
+            term_review_thinking_disabled,
         )
         not in done
     ]
@@ -141,22 +147,32 @@ def infer(
                 review_thinking_disabled,
                 skip_reference_review,
                 cache_paths_in_system,
+                term_review_thinking_disabled,
             ),
             "id": row.id,
             "status": row.status,
             "reason": row.reason,
         }
+        # 记录该行的模型调用次数，供提速对照报告调用量
+        counter = [0]
+
+        def counted(system, user, thinking_disabled=False):
+            counter[0] += 1
+            return call(system, user, thinking_disabled=thinking_disabled)
+
         try:
             item["suggestion"] = suggest(
                 row,
                 catalog,
                 context,
                 settings,
-                call,
+                counted,
                 review_thinking_disabled,
                 skip_reference_review,
                 cache_paths_in_system,
+                term_review_thinking_disabled,
             ).model_dump(mode="json")
+            item["calls"] = counter[0]
         except Skip as skip:
             item["skip"] = str(skip)
         except ServiceError as error:
@@ -181,6 +197,7 @@ def infer(
             review_thinking_disabled,
             skip_reference_review,
             cache_paths_in_system,
+            term_review_thinking_disabled,
         )
         for r in rows
         if r.status in ("待确认", "待复核")
@@ -244,6 +261,7 @@ def score(
     outcome: Counter[str] = Counter()
     tokens = 0
     cached_tokens = 0
+    calls = 0
     term = Counter()
     stage2 = Counter()
     by_reason: dict[str, Counter] = {}
@@ -259,6 +277,7 @@ def score(
         s = item["suggestion"]
         tokens += s["tokens"]
         cached_tokens += s.get("cachedTokens", 0)
+        calls += item.get("calls", 0)
         if s["error"]:
             outcome[f"{item['status']} · 失败"] += 1
             continue
@@ -324,6 +343,7 @@ def score(
         "rows": len(items),
         "tokens": tokens,
         "cached_prompt_tokens": cached_tokens,
+        "calls": calls,
         "outcomes": dict(sorted(outcome.items())),
         "term": {
             "agreement": rate(term["hit"], term["total"]),
@@ -454,7 +474,14 @@ def main() -> None:
     )
     parser.add_argument(
         "--variant",
-        choices=("optimized", "baseline", "thinking-only", "skip-only", "cache-only"),
+        choices=(
+            "optimized",
+            "baseline",
+            "thinking-only",
+            "skip-only",
+            "cache-only",
+            "term-thinking-only",
+        ),
         default="baseline",
         help="开发集隔离对照；baseline 为原行为，其余每项单独启用一个提速变化",
     )
@@ -518,6 +545,7 @@ def main() -> None:
                 args.variant in ("optimized", "thinking-only"),
                 args.variant in ("optimized", "skip-only"),
                 args.variant in ("optimized", "cache-only"),
+                args.variant == "term-thinking-only",
             )
         )
         # 推断完成后才读取标签
