@@ -69,3 +69,7 @@ docker exec -i tw-offline /app/.venv/bin/python - --image-check --expect-offline
 - 联网演练：干净卷容器端口 18098，`release_smoke.py --image-check` 通过（2 行合成样例均为待复核、导出有效、重新读取一致）；`pnpm e2e` 5 项通过、1 项按设置跳过；演示引导页面只请求 `http://127.0.0.1:18098`，控制台 0 条错误。
 - 断网演练：`--network none` 容器内 `--expect-offline` 通过，确认外网不可达且合成流程正常；`--internal` 网络容器同样通过，宿主机无法直接访问该网络容器端口（预期行为）。
 - 未验证：GitHub 托管运行器上的真实标签触发流程，需打标签发布后确认。
+
+### v1.0.0 发布记录（2026-12-27）
+
+推送标签 `v1.0.0`（提交 `49c76b3`）后，发布工作流全部步骤成功：后端 Ruff、格式、pytest 与前端 lint、Vitest、构建通过；镜像归档、断网校验与 Release 发布完成。GitHub Release `v1.0.0` 含 `tiered-waterfall-v1.0.0-image.tar.gz`（77,374,237 字节）和 `SHA256SUMS`，Release API 返回的归档摘要与 `SHA256SUMS` 中的 `0d3d685c5067a297c86a2cc7d692ff1dabd12d33efdf631a81c6610c9b8c3bce` 一致。本机因当前网络到 GitHub 下载很慢，只通过 API 核对了摘要，未重新下载归档做第二次加载演练；制品的加载和断网冒烟已在工作流内完成。
