@@ -448,6 +448,11 @@ def main() -> None:
     parser.add_argument("--concurrency", type=int, default=8)
     parser.add_argument("--score-only", action="store_true", help="只对缓存评分，不调用模型")
     parser.add_argument(
+        "--rules-only",
+        action="store_true",
+        help="只评估规则流程，不调用模型、不读缓存；留出集仍须与冻结记录一致",
+    )
+    parser.add_argument(
         "--variant",
         choices=("optimized", "baseline", "thinking-only", "skip-only", "cache-only"),
         default="baseline",
@@ -469,8 +474,8 @@ def main() -> None:
         if args.tendencies:
             tendencies = Tendencies.model_validate_json(args.tendencies.read_text("utf-8"))
             catalog = with_tendencies(catalog, tendencies)
-        config = None if args.score_only else load_config()
-        if not args.score_only and config is None:
+        config = None if args.score_only or args.rules_only else load_config()
+        if not args.score_only and not args.rules_only and config is None:
             parser.exit(1, "未配置模型服务\n")
         if args.write_freeze:
             if args.freeze.exists():
@@ -499,30 +504,37 @@ def main() -> None:
         settings = ModelSettings(disclosure=args.disclosure)
         call = None if config is None else ChatClient(config).complete
         started = time.monotonic()
-        items = infer(
-            rows,
-            context,
-            catalog,
-            settings,
-            call,
-            cache,
-            args.concurrency,
-            args.variant in ("optimized", "thinking-only"),
-            args.variant in ("optimized", "skip-only"),
-            args.variant in ("optimized", "cache-only"),
+        items = (
+            []
+            if args.rules_only
+            else infer(
+                rows,
+                context,
+                catalog,
+                settings,
+                call,
+                cache,
+                args.concurrency,
+                args.variant in ("optimized", "thinking-only"),
+                args.variant in ("optimized", "skip-only"),
+                args.variant in ("optimized", "cache-only"),
+            )
         )
         # 推断完成后才读取标签
         labels = manual_rows(args.materials / MANUAL_FILE, ("表名", "字段名", *LABELS))
         reviewed, adjudication = adjudicate_labels(context, labels, catalog)
-        report = {"pipeline": pipeline(context, labels), **score(items, rows, labels, catalog)}
+        report = {"pipeline": pipeline(context, labels)}
+        if not args.rules_only:
+            report.update(score(items, rows, labels, catalog))
         report["duration_seconds"] = round(time.monotonic() - started, 2)
         report["source_adjudication"] = adjudication
         report["pipeline_standard_adjudicated"] = pipeline(context, reviewed)
-        source_score = score(items, rows, reviewed, catalog)
-        report["source_adjudicated_model"] = {
-            "classification": source_score["classification"],
-            "by_reason": source_score["by_reason"],
-        }
+        if not args.rules_only:
+            source_score = score(items, rows, reviewed, catalog)
+            report["source_adjudicated_model"] = {
+                "classification": source_score["classification"],
+                "by_reason": source_score["by_reason"],
+            }
     except (OSError, KeyError, ValueError, XLRDError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"评估失败：{error}\n")
     report.update(
@@ -532,7 +544,7 @@ def main() -> None:
         catalog=catalog.version,
         split=split["version"],
         freeze=frozen,
-        variant=args.variant,
+        variant="rules-only" if args.rules_only else args.variant,
         tendencies=catalog.tendencies.version if catalog.tendencies else None,
         commit=git("rev-parse", "HEAD"),
         # 推断代码有未提交改动时报告不能由该提交复现
