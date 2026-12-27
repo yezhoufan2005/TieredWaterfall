@@ -66,6 +66,7 @@ def test_rule_paths_follow_standard_and_grades_respect_minimums(tmp_path):
         ("堤防长度", "2级", "基础数据", "水利工程", "堤防"),
         ("堤防长度", "3级", "基础数据", "水利工程", "堤防"),
         ("站址", "3级", "基础数据", "监测站(点)", "水文测站"),
+        ("监测点名称", "3级", "基础数据", "监测站 (点)", "供 （取） 水量监测点"),
         ("会议纪要", "2级", "行政管理数据", "综合办公", "会议"),
     )
     # 不给最低参考时只统一写法，级别保持原值
@@ -73,6 +74,8 @@ def test_rule_paths_follow_standard_and_grades_respect_minimums(tmp_path):
     assert rules["堤防名称"][0].path == "水利基础数据 / 水利工程 / 堤防"
     assert rules["堤防名称"][0].grade == 2 and not raised
     assert rules["站址"][0].path == "水利基础数据 / 监测站（点） / 水文测站"
+    # 合并去重表层级内带空格的写法去掉空白后与表 A.1 一致
+    assert rules["监测点名称"][0].path == "水利基础数据 / 监测站（点） / 供（取）水量监测点"
     assert rules["会议纪要"][0].path == "管理数据 / 综合办公 / 会议"
     minimums = {"水利基础数据 / 水利工程 / 堤防": 3}
     rules, _, raised = import_rules(path, minimums)

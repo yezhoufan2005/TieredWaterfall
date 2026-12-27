@@ -251,3 +251,27 @@ def test_experiment_export_keeps_only_aggregates(tmp_path):
     del report["variant"]
     path.write_text(json.dumps(report))
     assert summarise(path)["变体"] == "skip-only"
+
+
+def test_experiment_export_includes_rules_only_reports(tmp_path, monkeypatch):
+    import sys
+
+    from scripts import export_experiments
+
+    reports = tmp_path / "reports"
+    reports.mkdir()
+    (reports / "rules.json").write_text(
+        json.dumps(
+            {
+                "pipeline": {"term_confirmed": {"hit": 1, "total": 2, "rate": 0.5}},
+                "variant": "rules-only",
+            }
+        )
+    )
+    output = tmp_path / "runs.csv"
+    monkeypatch.setattr(
+        sys, "argv", ["export_experiments", "--reports", str(reports), "--output", str(output)]
+    )
+    export_experiments.main()
+    text = output.read_text(encoding="utf-8-sig")
+    assert "rules.json" in text and "rules-only" in text and "1/2" in text

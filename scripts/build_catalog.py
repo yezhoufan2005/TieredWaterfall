@@ -10,10 +10,12 @@ from tempfile import NamedTemporaryFile
 from backend.app.assist import allowed_paths
 from backend.app.catalog import REFERENCES
 from backend.app.domain import Candidate, Catalog, term_key
-from scripts.audit_materials import LEVELS, RULE_COLUMNS, RULE_FILE, named_rows, xlsx_rows
+from scripts.audit_materials import LEVELS, RULE_COLUMNS, named_rows, xlsx_rows
 from scripts.sl323 import field_index, parse_standard, read_pages
 
 SLT864_FILE = "SLT864-2026水利数据分类分级规则.pdf"
+# 论文使用的合并去重规则库，含原业务术语规则库的全部条目及“表名-字段名”级条目，见 ADR 0010
+MERGED_RULE_FILE = "业务术语_合并去重.xlsx"
 # 正式出版的扫描件，没有文本层，用于逐项核对可搜索版
 PUBLISHED_FILE = "实时雨水情数据库表结构与标识符.pdf"
 # 表级参考只说明表的业务环节，每项为 SL/T 864 表 A.1 路径、SL 323 所在章、来源说明和表集合
@@ -85,8 +87,11 @@ BRACKETS = str.maketrans("()", "（）")
 
 
 def standard_levels(levels: list[str]) -> tuple[str, ...]:
-    """统一为 SL/T 864 表 A.1 的写法：标准一级类名和全角括号"""
-    first, *rest = (level.strip().translate(BRACKETS) for level in levels)
+    """统一为 SL/T 864 表 A.1 的写法：标准一级类名、全角括号并去掉层级内空白
+
+    合并去重表存在“监测站 (点)”“供 （取） 水量监测点”等带空格的写法，去掉空白后与表 A.1 一致
+    """
+    first, *rest = ("".join(level.split()).translate(BRACKETS) for level in levels)
     return TOP_LEVELS.get(first, first), *rest
 
 
@@ -247,7 +252,7 @@ def save(path: Path, content: str) -> None:
 def main() -> None:
     base = Path("materials")
     pdf = base / "02 实时雨水情数据库表结构与标识符 SL323-2011.pdf"
-    excel = base / RULE_FILE
+    excel = base / MERGED_RULE_FILE
     pages = dict(read_pages(pdf))
     fields, tables = parse_standard(pages)
     index = field_index(pages)
@@ -265,7 +270,7 @@ def main() -> None:
         "ambiguous": sum(len(v) > 1 for v in raw.values()),
         "multi_grade": sum(len({c.grade for c in v}) > 1 for v in raw.values()),
     }
-    if counts != {"rows": 4351, "terms": 2344, "ambiguous": 647, "multi_grade": 229}:
+    if counts != {"rows": 20071, "terms": 16855, "ambiguous": 893, "multi_grade": 309}:
         raise ValueError(f"当前规则库与已核验基线不符：{counts}")
     hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (pdf, excel)}
     reference_data = load_references(Path(".local/slt864-reference-data.json"), base / SLT864_FILE)
@@ -285,7 +290,7 @@ def main() -> None:
         rules.setdefault(term_key(term), candidates)
     stages = table_references(tables, references)
     catalog = Catalog(
-        version="sl323-v3",
+        version="sl323-v4",
         fields=fields,
         rules=rules,
         tableReferences=stages,

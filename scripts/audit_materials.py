@@ -13,7 +13,8 @@ from openpyxl import load_workbook
 
 from backend.app.domain import term_key
 
-RULE_FILE = "水利数据分类分级标准_业务术语.xlsx"
+# 论文使用的合并去重规则库，含原 4,351 行业务术语规则库的全部条目，见 ADR 0010
+RULE_FILE = "业务术语_合并去重.xlsx"
 MANUAL_FILE = "雨水情-人工结果.xls"
 HISTORICAL_FILE = "雨水情_全量字段分类分级.xlsx"
 METADATA = ("表名", "表描述", "字段名", "字段描述")

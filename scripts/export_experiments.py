@@ -78,7 +78,7 @@ def main() -> None:
     rows = [
         summarise(p)
         for p in sorted(args.reports.glob("*.json"))
-        if "classification" in json.loads(p.read_text(encoding="utf-8"))
+        if {"classification", "pipeline"} & set(json.loads(p.read_text(encoding="utf-8")))
     ]
     if not rows:
         parser.exit(1, f"没有报告：{args.reports}\n")
