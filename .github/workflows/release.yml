@@ -1,0 +1,84 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: 确认标签格式与主线归属
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ ! "${GITHUB_REF_NAME}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "标签须为 v主版本.次版本.修订号" >&2
+            exit 1
+          fi
+          status=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${GITHUB_SHA}...main" --jq .status)
+          if [[ "${status}" != "ahead" && "${status}" != "identical" ]]; then
+            echo "标签提交不在 main：${status}" >&2
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: "0.11.31"
+          python-version: "3.13"
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked pytest
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: 前端检查
+        working-directory: frontend
+        run: |
+          npm install --global pnpm@11.15.1
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm test
+          pnpm build
+      - name: 构建并归档离线镜像
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          docker build -t "tiered-waterfall:${tag}" .
+          mkdir -p release
+          docker save "tiered-waterfall:${tag}" | gzip -9 > "release/tiered-waterfall-${tag}-image.tar.gz"
+          (cd release && sha256sum "tiered-waterfall-${tag}-image.tar.gz" > SHA256SUMS)
+      - name: 断网校验镜像
+        run: |
+          image="tiered-waterfall:${GITHUB_REF_NAME}"
+          docker run -d --name release-smoke --network none "${image}"
+          trap 'docker rm -f release-smoke >/dev/null 2>&1 || true' EXIT
+          docker exec -i release-smoke /app/.venv/bin/python - --image-check --expect-offline \
+            < scripts/release_smoke.py
+      - name: 发布制品
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          cat > release-notes.md <<EOF
+          离线演示制品，不含原始材料、派生数据或模型凭据。
+
+          - 载体：\`tiered-waterfall-${tag}-image.tar.gz\`（\`docker load\` 后使用）
+          - 校验：\`sha256sum -c SHA256SUMS\`
+          - 使用与演练见仓库 \`docs/release.md\`
+          EOF
+          gh release create "${tag}" release/* \
+            --title "TieredWaterfall ${tag}" \
+            --notes-file release-notes.md \
+            --verify-tag
