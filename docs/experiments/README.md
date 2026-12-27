@@ -6,12 +6,12 @@
 
 | 位置 | 内容 | 是否进 Git |
 |---|---|---|
-| `docs/experiments/runs.csv` | 每次评估一行：区间、外发模式、变体、提示、目录、业务倾向版本、提交、token、耗时及各项指标的“命中/分母” | 是 |
+| `docs/experiments/runs.csv` | 每次评估一行：区间、外发模式、变体、提示、目录、业务倾向版本、提交、调用次数、token、耗时及各项指标的“命中/分母” | 是 |
 | `.local/evaluation/reports/*.json` | 每次评估的完整报告，含按待复核原因、分歧路径的聚合；`*-dev-ladder.json` 为开发集逐级对照 | 否 |
 | `.local/evaluation/model-*.jsonl` | 模型逐行输出缓存，按行号、外发模式、提示、目录和变体区分 | 否 |
 | `.local/evaluation/tendencies/` | 每版业务倾向及其逐项采纳与拒绝证据 | 否 |
 | `.local/catalogs/*.json` | 每版目录快照，对旧缓存重新评分时使用 | 否 |
-| `.local/evaluation/rainfall-v1.json`、`freeze-v1.json`、`freeze-v2.json` | 开发集与留出集切分清单、留出集两次冻结记录 | 否 |
+| `.local/evaluation/rainfall-v1.json`、`freeze-v1.json`、`freeze-v2.json`、`freeze-v3.json` | 开发集与留出集切分清单、留出集三次冻结记录 | 否 |
 | `.local/evaluation/manifest.json` | 以上本机文件的 SHA-256、缓存各条件行数和已知缺口 | 否 |
 
 `runs.csv` 只含聚合计数，不含字段明细、人工标签或模型输出。
@@ -36,3 +36,4 @@
 - 内部留出集 v1 的报告只保留聚合数。v2 冻结后评分一次，报告自动留存；此后留出集只作回归对照。
 - v6 之前的各轮没有记录推断耗时。
 - 2026-12-27 合并去重规则库开发集评估因模型服务超时中断两次（107 行和 280 行时写出的报告），中断报告和在提交前生成、带有未提交标记的报告已移到 `.local/evaluation/interrupted/`，不进入 `runs.csv`；正式引用的是提交 `3719985` 后以 `--rules-only` 与 `--score-only` 重评的报告。
+- 2026-12-27 同一 v4 目录另有一次干净模型基线（提交 `267504d`，300 行、0 失败、875 次调用，报告 `20261227T091415-dev-baseline.json`）和仅关闭术语审查推理的对照（`20261227T093307-dev-term-thinking-only.json`，1 行失败，未启用为默认）。同一基线两次运行的输出存在运行间波动，逐项差量见[评估文档](../evaluation.md#开发集提速对照-v7仅关闭术语审查推理2026-12-27)。
