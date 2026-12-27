@@ -71,8 +71,9 @@ def test_cache_key_separates_speed_variants():
         cache_key(2, settings, data, False, True, False),
         cache_key(2, settings, data, False, False, True),
         cache_key(2, settings, data, True, True, True),
+        cache_key(2, settings, data, term_review_thinking_disabled=True),
     }
-    assert len(variants) == 5
+    assert len(variants) == 6
 
 
 def test_infer_caches_and_scores_against_labels(tmp_path):

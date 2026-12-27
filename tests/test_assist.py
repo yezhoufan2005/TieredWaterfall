@@ -190,6 +190,32 @@ def test_term_suggestion_maps_to_equivalent_rule_term():
     assert suggest(target, catalog(), [], ModelSettings(), script).term.term == "示例表-测站代码"
 
 
+def test_term_review_thinking_only_affects_term_stage():
+    script = Script(
+        term=[{"term": "示例表-测站代码", "reason": "缩写", "evidence_ids": ["F"]}],
+        equal=[{"match": "", "reason": ""}],
+        assess=[{"status": "通过"}],
+    )
+    target = row("ST_EX_R", "STCD", term="")
+    suggest(target, catalog(), [], ModelSettings(), script, term_review_thinking_disabled=True)
+    # 术语建议与等价判断保留推理，只关闭术语审查推理
+    assert script.thinking_disabled == [False, False, True]
+    script = Script(
+        classify=[
+            {
+                "path": "业务 / 水文 / 实时",
+                "grade": 2,
+                "classification_reason": "监测",
+                "grading_reason": "常用",
+                "evidence_ids": ["S"],
+            }
+        ],
+        assess=[{"status": "通过"}],
+    )
+    suggest(row(), catalog(), [], ModelSettings(), script, term_review_thinking_disabled=True)
+    assert script.thinking_disabled == [False, False]
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     monkeypatch.setattr("backend.app.api.CATALOG", catalog())

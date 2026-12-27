@@ -370,6 +370,7 @@ def suggest(
     review_thinking_disabled: bool = False,
     skip_reference_review: bool = False,
     cache_paths_in_system: bool = False,
+    term_review_thinking_disabled: bool = False,
 ) -> Suggestion:
     """为一行生成建议。不需要或不允许外发时抛出 Skip，服务不可用时抛出 ServiceError，
     其余调用失败写入 error 返回
@@ -387,7 +388,11 @@ def suggest(
     try:
         if stage == "术语":
             term, assessment, rounds = assistant.name(
-                row, catalog, rows, settings, review_thinking_disabled
+                row,
+                catalog,
+                rows,
+                settings,
+                review_thinking_disabled or term_review_thinking_disabled,
             )
             extra = {"term": term}
         else:
