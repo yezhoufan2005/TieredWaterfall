@@ -159,6 +159,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/{report_id}/metadata": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update Report Metadata
+         * @description 修改报告上下文或场景画像，便于观察报告级结论变化
+         */
+        put: operations["update_report_metadata_api_reports__report_id__metadata_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/{report_id}/export": {
         parameters: {
             query?: never;
@@ -945,6 +965,12 @@ export interface components {
             /** Context */
             context?: components["schemas"]["ContextItem"][];
         };
+        /** ReportMetadataRequest */
+        ReportMetadataRequest: {
+            /** Version */
+            version: number;
+            metadata: components["schemas"]["ReportMetadata"];
+        };
         /**
          * ReportRequest
          * @description 创建报告任务。可直接给字段清单，或引用已有字段任务
@@ -1655,6 +1681,41 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ReportReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_report_metadata_api_reports__report_id__metadata_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportMetadataRequest"];
             };
         };
         responses: {

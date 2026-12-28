@@ -1,0 +1,55 @@
+import { expect, test } from '@playwright/test'
+
+test('报告工作台创建、上下文提级、复核、字段变化联动与导出', async ({ page, request }) => {
+  const created = await request.post('/api/tasks', {
+    data: {
+      name: '报告字段任务',
+      demo: true,
+      fields: [{ id: 2, table: 'DEMO_STATION', code: 'STNM', tableNote: '', note: '' }],
+    },
+  })
+  expect(created.status()).toBe(201)
+  const { id } = await created.json()
+  await page.goto(`/?task=${id}&view=reports`)
+  const detail = page.getByRole('complementary', { name: '报告详情' })
+  await page.getByRole('button', { name: '新建报告' }).first().click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('报告标题').fill('2024年示例水资源公报')
+  await dialog.getByLabel('报告类型').fill('年度水资源公报')
+  await dialog.getByRole('button', { name: '创建报告' }).click()
+  await expect(detail).toContainText('报告级结论')
+  await expect(detail).toContainText('3 级')
+  await expect(detail).toContainText('一般数据')
+
+  await detail.getByRole('button', { name: '调整上下文' }).click()
+  const contextDialog = page.getByRole('dialog')
+  await contextDialog.getByRole('button', { name: '添加' }).click()
+  await contextDialog.locator('.context-row input.ant-input').first().fill('多个业务部门')
+  await contextDialog.getByRole('button', { name: '保存并重新推导' }).click()
+  await expect(detail).toContainText('4 级')
+  await expect(detail).toContainText('重要数据')
+  await expect(detail).toContainText('R2 · 组合放大')
+
+  await detail.getByRole('button', { name: '人工复核' }).click()
+  const reviewDialog = page.getByRole('dialog')
+  await reviewDialog.getByLabel('复核人').fill('E2E')
+  await reviewDialog.getByLabel('复核依据').fill('报告上下文与域一致')
+  await reviewDialog.getByRole('button', { name: '保存复核' }).click()
+  await expect(detail).toContainText('已复核')
+  await page.reload()
+  await expect(detail).toContainText('已复核')
+
+  const changed = await request.post(`/api/tasks/${id}/rows/2/reviews`, {
+    data: { version: 0, term: '测站名称', reason: '字段复核更新', choice: 0 },
+  })
+  expect(changed.status()).toBe(200)
+  await page.reload()
+  await expect(detail).toContainText('字段结果已更新')
+  await expect(detail).toContainText('待复核')
+
+  const download = page.waitForEvent('download')
+  await detail.getByRole('link', { name: '导出报告' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toMatch(/\.xlsx$/)
+  expect(await file.failure()).toBeNull()
+})

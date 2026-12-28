@@ -18,6 +18,12 @@ export type TendencyStatus = Schemas['TendencyStatus']
 export type ProjectRule = Schemas['ProjectRule']
 export type Approval = Schemas['ApproveRequest']
 export type CallRecord = Schemas['CallRecord']
+export type Report = Schemas['Report']
+export type ReportSummary = Schemas['ReportSummary']
+export type ReportMetadata = Schemas['ReportMetadata']
+export type ReportRequest = Schemas['ReportRequest']
+export type ReportReview = Schemas['ReportReviewRequest']
+export type ReportMetadataRequest = Schemas['ReportMetadataRequest']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -125,5 +131,31 @@ export async function previewExcel(file: File): Promise<Schemas['Preview']> {
       form.append('file', file)
       return form
     },
+  }))
+}
+
+export async function listReports(): Promise<ReportSummary[]> {
+  return unwrap(await api.GET('/api/reports', { params: { query: { limit: 30 } } }))
+}
+
+export async function getReport(report_id: number): Promise<Report> {
+  return unwrap(await api.GET('/api/reports/{report_id}', { params: { path: { report_id } } }))
+}
+
+export async function createReport(body: ReportRequest): Promise<Report> {
+  return unwrap(await api.POST('/api/reports', { body }))
+}
+
+export async function updateReportMetadata(
+  report_id: number, body: ReportMetadataRequest,
+): Promise<Report> {
+  return unwrap(await api.PUT('/api/reports/{report_id}/metadata', {
+    params: { path: { report_id } }, body,
+  }))
+}
+
+export async function reviewReport(report_id: number, body: ReportReview): Promise<Report> {
+  return unwrap(await api.POST('/api/reports/{report_id}/reviews', {
+    params: { path: { report_id } }, body,
   }))
 }

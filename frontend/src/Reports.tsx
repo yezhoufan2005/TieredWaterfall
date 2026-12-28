@@ -1,0 +1,303 @@
+import { useEffect, useState } from 'react'
+import { Button, Input, Modal, Select, message } from 'antd'
+import { ArrowLeft, CheckCheck, Download, FileText, History, PencilLine, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
+import {
+  createReport, getReport, listReports, listTasks, reviewReport, updateReportMetadata,
+  type Report, type ReportMetadata, type ReportSummary, type TaskSummary,
+} from './api'
+
+type ContextItem = NonNullable<ReportMetadata['context']>[number]
+type Dialog = 'create' | 'context' | 'review'
+
+const contextKinds: ContextItem['kind'][] = [
+  '关联部门', '精度', '规模', '深度', '覆盖度', '事件场景', '脱敏', '其他',
+]
+
+const emptyMeta = (): ReportMetadata => ({
+  title: '', reportType: '', issuer: '', issuedAt: '', region: '', period: '', purpose: '',
+  sharingScope: '内部使用', releaseForm: '原始明细', description: '', context: [],
+})
+
+function MetadataForm({ value, onChange }: {
+  value: ReportMetadata
+  onChange: (next: ReportMetadata) => void
+}) {
+  const set = <K extends keyof ReportMetadata>(key: K, next: ReportMetadata[K]) =>
+    onChange({ ...value, [key]: next })
+  const context = value.context ?? []
+  function setContext(index: number, next: ContextItem) {
+    set('context', context.map((item, i) => i === index ? next : item))
+  }
+  return <div className="report-form">
+    <label>报告标题<Input value={value.title} onChange={e => set('title', e.target.value)} maxLength={256}/></label>
+    <div className="report-form-grid">
+      <label>报告类型<Input value={value.reportType} onChange={e => set('reportType', e.target.value)} placeholder="年度水资源公报 / 汛情简报"/></label>
+      <label>编制单位<Input value={value.issuer} onChange={e => set('issuer', e.target.value)}/></label>
+      <label>发布日期<Input value={value.issuedAt} onChange={e => set('issuedAt', e.target.value)} placeholder="2024-03"/></label>
+      <label>区域<Input value={value.region} onChange={e => set('region', e.target.value)} placeholder="流域或行政区"/></label>
+      <label>时间范围<Input value={value.period} onChange={e => set('period', e.target.value)} placeholder="2024年"/></label>
+      <label>用途<Input value={value.purpose} onChange={e => set('purpose', e.target.value)}/></label>
+      <label>共享范围<Select value={value.sharingScope} onChange={next => set('sharingScope', next)}
+        options={['内部使用', '跨部门共享', '公开服务', '其他'].map(name => ({ value: name, label: name }))}/></label>
+      <label>发布形式<Select value={value.releaseForm} onChange={next => set('releaseForm', next)}
+        options={['原始明细', '汇总统计', '脱敏结果', '其他'].map(name => ({ value: name, label: name }))}/></label>
+    </div>
+    <label>报告说明<Input.TextArea rows={2} value={value.description} onChange={e => set('description', e.target.value)} maxLength={2000}/></label>
+    <div className="context-head">
+      <strong>上下文项</strong>
+      <Button size="small" icon={<Plus size={14}/>} onClick={() => set('context', [...context, {kind: '关联部门', value: '', source: ''}])}>添加</Button>
+    </div>
+    {context.length === 0 && <p className="muted">未填写上下文。报告级结论按字段最高级别和发布形式推导</p>}
+    {context.map((item, index) => <div className="context-row" key={index}>
+      <Select value={item.kind} onChange={next => setContext(index, {...item, kind: next})}
+        options={contextKinds.map(kind => ({ value: kind, label: kind }))}/>
+      <Input value={item.value} onChange={e => setContext(index, {...item, value: e.target.value})}
+        placeholder="例如：多个业务部门 / 高精度 / 已脱敏"/>
+      <Input value={item.source} onChange={e => setContext(index, {...item, source: e.target.value})}
+        placeholder="来源，例如报告说明第 2 节"/>
+      <Button type="text" aria-label="删除上下文项" icon={<Trash2 size={15}/>}
+        onClick={() => set('context', context.filter((_, i) => i !== index))}/>
+    </div>)}
+  </div>
+}
+
+function CreateReportDialog({ taskId, close, busy, save }: {
+  taskId: number
+  close: () => void
+  busy: boolean
+  save: (name: string, taskId: number, metadata: ReportMetadata) => void
+}) {
+  const [name, setName] = useState('示例报告')
+  const [selectedTask, setSelectedTask] = useState(taskId)
+  const [tasks, setTasks] = useState<TaskSummary[]>([])
+  const [meta, setMeta] = useState<ReportMetadata>(emptyMeta)
+  useEffect(() => { listTasks().then(setTasks).catch(() => setTasks([])) }, [])
+  return <Modal open title="新建报告任务" width={720} confirmLoading={busy} onCancel={close} cancelText="取消"
+    okText="创建报告" okButtonProps={{disabled: !meta.title.trim() || !name.trim() || !selectedTask}}
+    onOk={() => save(name.trim(), selectedTask, {...meta, title: meta.title.trim()})}>
+    <label>任务名称<Input value={name} onChange={e => setName(e.target.value)} maxLength={256}/></label>
+    <label>关联字段任务<Select value={selectedTask} onChange={setSelectedTask} style={{width: '100%'}}
+      options={tasks.map(task => ({ value: task.id, label: `#${task.id} ${task.name} · ${task.rows} 个字段${task.statuses ? ` · ${Object.entries(task.statuses).map(([k, v]) => `${k} ${v}`).join('，')}` : ''}` }))}/></label>
+    <MetadataForm value={meta} onChange={setMeta}/>
+    <p className="muted">报告结论由关联字段任务的结果实时推导，不重复判定字段</p>
+  </Modal>
+}
+
+function ContextDialog({ report, close, busy, save }: {
+  report: Report
+  close: () => void
+  busy: boolean
+  save: (metadata: ReportMetadata) => void
+}) {
+  const [meta, setMeta] = useState<ReportMetadata>(report.metadata)
+  return <Modal open title="调整报告上下文与场景" width={720} confirmLoading={busy} onCancel={close} cancelText="取消"
+    okText="保存并重新推导" okButtonProps={{disabled: !meta.title.trim()}} onOk={() => save(meta)}>
+    <p className="muted">保存后报告结论重新推导，原复核记录失效，便于比较场景调整对级别的影响</p>
+    <MetadataForm value={meta} onChange={setMeta}/>
+  </Modal>
+}
+
+function ReviewDialog({ report, close, busy, save }: {
+  report: Report
+  close: () => void
+  busy: boolean
+  save: (decision: '确认' | '调整' | '转复核', path: string, grade: number | null, reviewer: string, reason: string) => void
+}) {
+  const [decision, setDecision] = useState<'确认' | '调整' | '转复核'>('确认')
+  const [reviewer, setReviewer] = useState('')
+  const [reason, setReason] = useState('')
+  const [path, setPath] = useState(report.conclusion.path)
+  const [grade, setGrade] = useState(report.conclusion.grade ?? 1)
+  const valid = reviewer.trim() && reason.trim()
+    && (decision !== '调整' || (path.trim() && grade >= 1 && grade <= 5))
+  return <Modal open title="报告级人工复核" width={560} confirmLoading={busy} onCancel={close} cancelText="取消"
+    okText="保存复核" okButtonProps={{disabled: !valid}}
+    onOk={() => save(decision, path.trim(), grade, reviewer.trim(), reason.trim())}>
+    <dl>
+      <dt>当前级别</dt><dd>{report.conclusion.grade ?? '–'} 级 · {report.conclusion.gradeLevel || '待复核'}</dd>
+      <dt>当前路径</dt><dd>{report.conclusion.path || '–'}</dd>
+    </dl>
+    <label>复核决定<Select value={decision} onChange={setDecision} style={{width: '100%'}}
+      options={['确认', '调整', '转复核'].map(name => ({value: name, label: name}))}/></label>
+    {decision === '调整' && <div className="report-form-grid">
+      <label>分类路径<Input value={path} onChange={e => setPath(e.target.value)}/></label>
+      <label>级别<Input type="number" min={1} max={5} value={grade} onChange={e => setGrade(Number(e.target.value))}/></label>
+    </div>}
+    <label>复核人<Input value={reviewer} onChange={e => setReviewer(e.target.value)} maxLength={256}/></label>
+    <label>复核依据<Input.TextArea rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={500}/></label>
+  </Modal>
+}
+
+export function Reports({ taskId }: { taskId: number }) {
+  const [reports, setReports] = useState<ReportSummary[]>([])
+  const [selected, setSelected] = useState<Report>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [dialog, setDialog] = useState<Dialog>()
+  const [toast, context] = message.useMessage()
+
+  async function refreshList(prefer?: number) {
+    const items = await listReports()
+    setReports(items)
+    const requested = Number(new URLSearchParams(location.search).get('report'))
+    const target = prefer ?? (requested || items[0]?.id)
+    const next = items.find(item => item.id === target) ?? items[0]
+    if (next) setSelected(await getReport(next.id))
+    else setSelected(undefined)
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    listReports().then(async items => {
+      if (cancelled) return
+      setReports(items)
+      const requested = Number(new URLSearchParams(location.search).get('report'))
+      const next = items.find(item => item.id === requested) ?? items[0]
+      if (next) {
+        const report = await getReport(next.id)
+        if (!cancelled) setSelected(report)
+      }
+    }).catch(e => {
+      if (!cancelled) setError(e instanceof Error ? e.message : '报告加载失败')
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  useEffect(() => {
+    if (!selected) return
+    const query = new URLSearchParams(location.search)
+    query.set('view', 'reports')
+    query.set('report', String(selected.id))
+    history.replaceState(null, '', `?${query}`)
+  }, [selected])
+
+  async function choose(id: number) {
+    setBusy(true)
+    try { setSelected(await getReport(id)) } catch (e) {
+      toast.error(e instanceof Error ? e.message : '报告加载失败')
+    } finally { setBusy(false) }
+  }
+
+  async function submit(action: () => Promise<void>) {
+    setBusy(true)
+    try { await action(); setDialog(undefined) } catch (e) {
+      toast.error(e instanceof Error ? e.message : '请求失败')
+    } finally { setBusy(false) }
+  }
+
+  const conclusion = selected?.conclusion
+  return <div className="app report-app">
+    {context}
+    <header>
+      <div className="brand"><FileText size={26} strokeWidth={2.5}/>TieredWaterfall</div>
+      <span className="product">报告级分类分级</span>
+      <span className="mode">SL/T 864 · 1 至 5 级</span>
+      <Button type="text" icon={<ArrowLeft size={16}/>} onClick={() => { location.href = `?task=${taskId}` }}>返回字段核对</Button>
+      <Button type="text" icon={<RefreshCw size={16}/>} onClick={() => void refreshList(selected?.id)}>刷新</Button>
+    </header>
+    <div className="task">
+      <div className="task-label"><h1>报告工作台</h1><span><FileText size={16}/>{selected?.name || '尚未创建报告'}</span></div>
+      <div className="actions">
+        <Button type="primary" icon={<Plus size={15}/>} onClick={() => setDialog('create')}>新建报告</Button>
+      </div>
+    </div>
+    <main>
+      <div className="workspace report-list">
+        <div className="tools"><strong>报告列表</strong><span className="muted">共 {reports.length} 份</span></div>
+        {error && <div className="empty" role="alert">{error}</div>}
+        {!error && <div className="list"><table className="records report-table" aria-label="报告列表">
+          <thead><tr><th>报告</th><th>类型</th><th>级别</th><th>状态</th></tr></thead>
+          <tbody>{reports.map(item => <tr key={item.id} aria-selected={item.id === selected?.id} onClick={() => void choose(item.id)}>
+            <td><b>{item.name}</b><span className="muted report-path">{item.path || '未形成主路径'}</span></td>
+            <td>{item.reportType || '–'}</td>
+            <td>{item.grade ? `${item.grade} 级` : '–'}</td>
+            <td><span className="status" data-status={item.status}>{item.status}</span></td>
+          </tr>)}</tbody>
+        </table>
+        {reports.length === 0 && <div className="empty">还没有报告任务<Button type="link" onClick={() => setDialog('create')}>新建报告</Button></div>}
+        </div>}
+      </div>
+      {selected && conclusion ? <aside aria-label="报告详情" className="details report-detail">
+        <div className="detail-bar"><h2>报告详情</h2><small>#{selected.id} · v{selected.version}</small></div>
+        <div className="detail-body">
+          <div className="field-title"><h3>{selected.metadata.title}</h3>
+            <span className="status" data-status={conclusion.status}>{conclusion.status}</span></div>
+          <dl>
+            <dt>报告类型</dt><dd>{selected.metadata.reportType || '未填写'}</dd>
+            <dt>编制单位</dt><dd>{selected.metadata.issuer || '未填写'}</dd>
+            <dt>区域/时间</dt><dd>{selected.metadata.region || '–'} · {selected.metadata.period || '–'}</dd>
+            <dt>共享/发布</dt><dd>{selected.metadata.sharingScope} · {selected.metadata.releaseForm}</dd>
+            <dt>关联任务</dt><dd><a href={`?task=${selected.taskId}`}>字段任务 #{selected.taskId}</a></dd>
+          </dl>
+          <section>
+            <h4><ShieldCheck size={17}/>报告级结论</h4>
+            <strong>{conclusion.path || '未形成分类路径'}</strong>
+            <div className="grade-row"><span>报告级别</span><b>{conclusion.grade ?? '–'} 级{conclusion.gradeLevel && ` · ${conclusion.gradeLevel}`}</b></div>
+            <p className="source">基线：{conclusion.baselineGrade ?? '–'} 级 · {conclusion.baselinePath || '未形成'} · 目录 {selected.catalogVersion}</p>
+            {conclusion.mixed && <p className="notice">报告包含多个分类路径：{(conclusion.paths ?? []).join('；')}</p>}
+            {(conclusion.gaps ?? []).map(gap => <p className="notice" key={gap}>{gap}</p>)}
+            <div className="report-actions">
+              <Button size="small" icon={<PencilLine size={14}/>} onClick={() => setDialog('review')}>人工复核</Button>
+              <Button size="small" icon={<FileText size={14}/>} onClick={() => setDialog('context')}>调整上下文</Button>
+              <Button size="small" icon={<Download size={14}/>} href={`/api/reports/${selected.id}/export`}>导出报告</Button>
+            </div>
+          </section>
+          <section>
+            <h4><PencilLine size={16}/>调整依据</h4>
+            {(conclusion.adjustments ?? []).length === 0 && <p className="muted">未触发额外调整，报告级别取字段最高级别</p>}
+            {(conclusion.adjustments ?? []).map((item, index) => <div className="entry" key={`${item.ruleId}:${index}`}>
+              <strong>{item.ruleId} · {item.title} · {item.effect}{item.fromGrade !== null && item.toGrade !== null && item.fromGrade !== item.toGrade ? `（${item.fromGrade} → ${item.toGrade} 级）` : ''}</strong>
+              <p>{item.reason}</p><small>{item.standard}</small>
+            </div>)}
+          </section>
+          <section>
+            <h4><CheckCheck size={16}/>证据链</h4>
+            {(conclusion.evidence ?? []).map((item, index) => <div className="entry" key={`${item.kind}:${item.ref}:${index}`}>
+              <strong>{item.kind} · {item.label}</strong>
+              <p>{item.detail}</p>
+              {item.source && <small>{item.source}</small>}
+            </div>)}
+          </section>
+          <section>
+            <h4><FileText size={16}/>上下文与场景</h4>
+            <p className="source">{selected.metadata.description || '未填写报告说明'}</p>
+            {(selected.metadata.context ?? []).length === 0 ? <p className="muted">未记录上下文项</p> :
+              (selected.metadata.context ?? []).map((item, index) => <div className="entry" key={index}>
+                <strong>{item.kind}：{item.value}</strong>
+                {item.source && <p>{item.source}</p>}
+              </div>)}
+          </section>
+          <section>
+            <h4><History size={16}/>复核记录</h4>
+            {(selected.history ?? []).length === 0 ? <p className="muted">尚未人工复核</p> :
+              (selected.history ?? []).map((item, index) => <div className="entry" key={index}>
+                <strong>{item.decision} · {item.path || '–'} · {item.grade ?? '–'} 级</strong>
+                <p>{item.reason} · {item.reviewer} · {new Date(item.time).toLocaleString()}</p>
+              </div>)}
+          </section>
+        </div>
+      </aside> : <aside className="details empty">请选择或新建报告</aside>}
+    </main>
+    {dialog === 'create' && <CreateReportDialog taskId={taskId} busy={busy} close={() => setDialog(undefined)}
+      save={(name, selectedTask, meta) => submit(async () => {
+        const created = await createReport({ name, taskId: selectedTask, metadata: meta, demo: false, tendencies: false })
+        await refreshList(created.id)
+        setSelected(created)
+      })}/>}
+    {selected && conclusion && dialog === 'context' && <ContextDialog report={selected} busy={busy}
+      close={() => setDialog(undefined)} save={meta => submit(async () => {
+        const updated = await updateReportMetadata(selected.id, { version: selected.version, metadata: meta })
+        setSelected(updated)
+        toast.success('报告上下文已更新，结论已重新推导')
+      })}/>}
+    {selected && dialog === 'review' && <ReviewDialog report={selected} busy={busy}
+      close={() => setDialog(undefined)} save={(decision, path, grade, reviewer, reason) => submit(async () => {
+        const updated = await reviewReport(selected.id, {
+          version: selected.version, decision, path, grade, reviewer, reason,
+        })
+        setSelected(updated)
+        await refreshList(updated.id)
+        toast.success(decision === '转复核' ? '已转待复核' : '已保存报告级复核')
+      })}/>}
+  </div>
+}

@@ -142,18 +142,22 @@ def grade_level(grade: int | None) -> str:
     return "一般数据"
 
 
-def field_fingerprint(rows: list[RecordRow]) -> str:
-    data = [
-        {
-            "id": row.id,
-            "term": row.term,
-            "status": row.status,
-            "path": row.result.path if row.result else "",
-            "grade": row.result.grade if row.result else None,
-            "history": len(row.history),
-        }
-        for row in rows
-    ]
+def report_fingerprint(metadata: ReportMetadata, rows: list[RecordRow]) -> str:
+    """字段结果与报告上下文的指纹，任一变化都使报告复核失效"""
+    data = {
+        "metadata": metadata.model_dump(mode="json"),
+        "rows": [
+            {
+                "id": row.id,
+                "term": row.term,
+                "status": row.status,
+                "path": row.result.path if row.result else "",
+                "grade": row.result.grade if row.result else None,
+                "history": len(row.history),
+            }
+            for row in rows
+        ],
+    }
     text = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode()).hexdigest()
 
@@ -411,6 +415,12 @@ class ReportReviewRequest(BaseModel):
         StringConstraints(strip_whitespace=True, min_length=1, max_length=500, pattern=CELL_TEXT),
     ]
     reviewer: Required
+
+
+class ReportMetadataRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    version: int = Field(ge=0)
+    metadata: ReportMetadata
 
 
 def make_review(
