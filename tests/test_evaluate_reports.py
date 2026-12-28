@@ -1,8 +1,20 @@
-"""报告级评估：合成基准、消融与公开结构计数，只使用合成数据"""
+"""报告级评估：合成基准、消融、人工核对子集与公开结构计数，只使用合成数据"""
 
 import json
+from datetime import UTC, datetime
 
-from scripts.evaluate_reports import evaluate_benchmark, public_structure
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.app.api import create_app
+from backend.app.report_assist import ReportCandidate, ReportSuggestion
+from backend.app.reporting import report_fingerprint
+from scripts.evaluate_reports import (
+    evaluate_benchmark,
+    evaluate_manual,
+    public_structure,
+)
+from scripts.sync_report_subset import build_subset
 
 
 def build_pdf(text: str = "") -> bytes:
@@ -84,3 +96,259 @@ def test_public_structure_counts_and_manual_status(tmp_path):
 def test_public_structure_missing_folder():
     result = public_structure(__import__("pathlib").Path("/tmp/not-exists-report-folder"))
     assert result["available"] is False and result["files"] == [] and result["summary"] == {}
+
+
+def subset_item(
+    item_id: str,
+    source: str,
+    *,
+    grade: int = 4,
+    review_decision: str = "确认",
+    review_grade: int = 4,
+    review_path: str = "水利基础数据 / 监测站（点） / 水文测站",
+) -> dict:
+    path = "水利基础数据 / 监测站（点） / 水文测站"
+    return {
+        "id": item_id,
+        "source": source,
+        "inputs": {
+            "metadata": {
+                "title": "合成核对报告",
+                "description": "不应进入评估输出的报告说明",
+                "releaseForm": "原始明细",
+                "context": [
+                    {"kind": "关联部门", "value": "多个业务部门", "source": "报告说明第 2 节"}
+                ],
+            },
+            "rows": [
+                {
+                    "id": 2,
+                    "table": "DEMO_STATION",
+                    "code": "STNM",
+                    "status": "已匹配",
+                    "path": path,
+                    "grade": 3,
+                }
+            ],
+            "rules": [],
+            "documents": [],
+        },
+        "ruleConclusion": {
+            "path": path,
+            "grade": grade,
+            "status": "已匹配",
+            "rules": ["R2"],
+        },
+        "review": {
+            "decision": review_decision,
+            "path": review_path,
+            "grade": review_grade,
+            "reason": "人工核对结论",
+            "reviewer": "核对人",
+            "time": "2026-12-29T00:00:00+00:00",
+            "fingerprint": "abc",
+        },
+        "model": {
+            "available": True,
+            "candidates": 2,
+            "validCandidates": 2,
+            "attributableCandidates": 2,
+            "adoptedCandidates": 1,
+        },
+    }
+
+
+def test_manual_subset_recomputes_and_separates_manual_from_rules():
+    subset = {
+        "format": "report-subset-v1",
+        "name": "合成人工核对子集",
+        "items": [
+            # 人工结论与规则结论不同，命中按人工结论统计
+            subset_item("s1", "合成", review_decision="调整", review_grade=5),
+            subset_item("s2", "合成"),
+            # 公开报告只统计复核分布，不计准确率
+            subset_item("p1", "公开", review_grade=3),
+        ],
+    }
+    result = evaluate_manual(subset)
+    summary = result["summary"]
+    assert summary["items"] == 3
+    synthetic = summary["synthetic"]
+    assert synthetic["cases"] == 2
+    assert synthetic["reproducible"] == {"hit": 2, "total": 2}
+    assert synthetic["grade"] == {"hit": 1, "total": 2}
+    assert synthetic["path"] == {"hit": 2, "total": 2}
+    assert synthetic["joint"] == {"hit": 1, "total": 2}
+    assert synthetic["all"] == {"hit": 1, "total": 2}
+    assert synthetic["confirmed"] == 1 and synthetic["adjusted"] == 1
+    assert synthetic["differences"] == {"级别分歧": 1, "一致": 1}
+    public = summary["public"]
+    assert public["cases"] == 1 and public["confirmed"] == 1 and public["adjusted"] == 0
+    assert public["differences"] == {"级别分歧": 1}
+    assert "grade" not in public and "joint" not in public
+    model = summary["model"]
+    assert model["reports"] == 3 and model["candidates"] == 6
+    assert model["validRate"] == 1.0 and model["adoptionRate"] == 0.5
+    items = {item["id"]: item for item in result["items"]}
+    assert items["s1"]["difference"] == "级别分歧"
+    assert items["s1"]["checks"] == {"grade": False, "path": True, "joint": False}
+    # 评估结果不含报告说明、字段或正文
+    text = json.dumps(result, ensure_ascii=False)
+    assert "不应进入评估输出的报告说明" not in text
+    assert "报告说明第 2 节" not in text
+
+
+def test_manual_subset_rejects_rule_output_as_manual_truth():
+    missing = subset_item("s1", "合成")
+    missing["review"]["decision"] = "转复核"
+    with pytest.raises(ValueError, match="缺少有效人工复核结论"):
+        evaluate_manual({"format": "report-subset-v1", "items": [missing]})
+    broken = subset_item("s1", "合成")
+    del broken["review"]
+    with pytest.raises(ValueError, match="缺少有效人工复核结论"):
+        evaluate_manual({"format": "report-subset-v1", "items": [broken]})
+    with pytest.raises(ValueError, match="格式不支持"):
+        evaluate_manual({"format": "report-subset-v0", "items": []})
+
+
+def test_sync_report_subset_exports_reviews_without_body():
+    from pathlib import Path
+    from tempfile import TemporaryDirectory
+
+    with TemporaryDirectory() as folder:
+        db = Path(folder) / "tasks.db"
+        app = create_app(db, model=False)
+        with TestClient(app) as client:
+
+            def make(name, demo=True):
+                response = client.post(
+                    "/api/reports",
+                    json={
+                        "name": name,
+                        "metadata": {
+                            "title": name,
+                            "reportType": "年度水资源公报",
+                            "sharingScope": "内部使用",
+                            "releaseForm": "原始明细",
+                            "context": [],
+                        },
+                        "fields": [
+                            {
+                                "id": 2,
+                                "table": "DEMO_STATION",
+                                "tableNote": "",
+                                "code": "STNM",
+                                "note": "多个业务部门",
+                            }
+                        ],
+                        "demo": demo,
+                    },
+                )
+                assert response.status_code == 201, response.text
+                return response.json()
+
+            def review(report, decision, **extra):
+                body = {
+                    "version": report["version"],
+                    "decision": decision,
+                    "reason": "人工核对依据",
+                    "reviewer": "核对人",
+                    **extra,
+                }
+                response = client.post(f"/api/reports/{report['id']}/reviews", json=body)
+                assert response.status_code == 200, response.text
+                return response.json()
+
+            confirmed = make("已复核报告")
+            review(confirmed, "确认")
+            make("未复核报告")
+            invalidated = make("复核失效报告")
+            review(invalidated, "确认")
+            client.put(
+                f"/api/reports/{invalidated['id']}/metadata",
+                json={
+                    "version": 1,
+                    "metadata": {
+                        **invalidated["metadata"],
+                        "region": "更新区域",
+                    },
+                },
+            )
+            pending = make("转复核报告")
+            review(pending, "转复核")
+
+            subset, skipped = build_subset(client.app.state.store)
+            assert skipped == {"unreviewed": 1, "invalidated": 1, "needsReview": 1}
+            assert len(subset["items"]) == 1
+            item = subset["items"][0]
+            assert item["source"] == "合成"
+            assert item["review"]["decision"] == "确认"
+            assert item["ruleConclusion"]["grade"] == 3
+            assert item["inputs"]["rows"] == [
+                {
+                    "id": 2,
+                    "table": "DEMO_STATION",
+                    "code": "STNM",
+                    "status": "已匹配",
+                    "path": "水利基础数据 / 监测站（点） / 水文测站",
+                    "grade": 3,
+                }
+            ]
+            assert "note" not in item["inputs"]["rows"][0]
+            assert "sections" not in json.dumps(item["inputs"], ensure_ascii=False)
+            # 人工标注的分歧原因跨同步保留
+            item["differenceReason"] = "业务用途口径"
+            again, _ = build_subset(client.app.state.store, previous=subset)
+            assert again["items"][0]["differenceReason"] == "业务用途口径"
+            # 同步结果可直接复算
+            result = evaluate_manual(again)
+            assert result["summary"]["synthetic"]["joint"] == {"hit": 1, "total": 1}
+
+            # 模型候选引用校验与人工采纳统计
+            report = make("模型采纳报告")
+            uploaded = client.post(
+                f"/api/reports/{report['id']}/documents",
+                files={
+                    "file": (
+                        "manifest.json",
+                        json.dumps(
+                            {"sections": [{"heading": "1 综述", "page": 1, "text": "合成正文"}]},
+                            ensure_ascii=False,
+                        ).encode(),
+                        "application/json",
+                    )
+                },
+            )
+            assert uploaded.status_code == 201, uploaded.text
+            stored = client.app.state.store.get_report(report["id"])
+            task = client.app.state.store.get(stored.taskId)
+            fingerprint = report_fingerprint(stored.metadata, task.rows, stored.documents)
+            suggestion = ReportSuggestion(
+                basisVersion=stored.version,
+                fingerprint=fingerprint,
+                candidates=[
+                    ReportCandidate(
+                        kind="关联部门",
+                        value="多个业务部门",
+                        reason="字段描述写明",
+                        evidence_ids=["F1"],
+                    )
+                ],
+                model="fake-model",
+                disclosure="宽松",
+                time=datetime.now(UTC),
+            )
+            client.app.state.store.save_report_suggestion(report["id"], suggestion)
+            adopted = client.post(
+                f"/api/reports/{report['id']}/model/adopt",
+                json={"version": 1, "candidateIndex": 0, "reason": "核对后采纳"},
+            )
+            assert adopted.status_code == 200, adopted.text
+            review(adopted.json(), "确认")
+            subset, _ = build_subset(client.app.state.store)
+            item = next(row for row in subset["items"] if row["id"] == f"report-{report['id']}")
+            assert item["model"]["available"] is True
+            assert item["model"]["candidates"] == 1
+            assert item["model"]["validCandidates"] == 1
+            assert item["model"]["attributableCandidates"] == 1
+            assert item["model"]["adoptedCandidates"] == 1
