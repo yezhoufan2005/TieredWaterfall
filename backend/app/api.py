@@ -21,7 +21,7 @@ from xlrd.compdoc import CompDocError
 from .assist import STRICT_RULES, Skip, allowed_paths
 from .assist import preview as outbound
 from .catalog import CATALOG, REFERENCES
-from .documents import MAX_DOCUMENT_BYTES, SUFFIX_KIND, parse_document
+from .documents import MAX_DOCUMENT_BYTES, SUFFIX_KIND, OcrEngine, parse_document
 from .domain import (
     CELL_TEXT,
     Candidate,
@@ -179,6 +179,7 @@ def create_app(
     catalog_path: Path | None = None,
     model: bool = True,
     tendencies_path: Path | None = None,
+    ocr: OcrEngine | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -343,13 +344,13 @@ def create_app(
         """上传报告原文或结构化清单，解析后保留页码、章节、表格和来源位置"""
         suffix = Path(file.filename or "").suffix.lower()
         if suffix not in SUFFIX_KIND:
-            raise HTTPException(415, "仅支持 PDF、DOCX、HTML、JSON、CSV 和 XLSX")
+            raise HTTPException(415, "仅支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片")
         content = file.file.read(MAX_DOCUMENT_BYTES + 1)
         if len(content) > MAX_DOCUMENT_BYTES:
             raise HTTPException(413, "文件超过 200 MB")
         if not content:
             raise HTTPException(422, "文件为空")
-        document = parse_document(file.filename or "未命名", content)
+        document = parse_document(file.filename or "未命名", content, ocr)
         try:
             return app.state.store.add_report_document(report_id, document)
         except LookupError as exc:

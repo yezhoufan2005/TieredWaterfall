@@ -662,12 +662,12 @@ export function Reports({ taskId }: { taskId: number }) {
           </section>
           <section>
             <h4><FileText size={16}/>报告原文与结构</h4>
-            <p className="source">支持 PDF、DOCX、HTML、JSON、CSV、XLSX；不保存原文件，解析结果保留页码、章节、表格与行号</p>
+            <p className="source">支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片；不保存原文件，解析结果保留页码、章节、表格与行号；扫描件和图片未配置 OCR 时标为需人工补录</p>
             <div className="report-actions">
               <Button size="small" icon={<FileText size={14}/>} loading={uploading}
                 onClick={() => fileInput.current?.click()}>上传原文/清单</Button>
               <input ref={fileInput} type="file" aria-label="上传报告文件" hidden
-                accept=".pdf,.docx,.html,.htm,.json,.csv,.xlsx"
+                accept=".pdf,.docx,.html,.htm,.json,.csv,.xlsx,.png,.jpg,.jpeg"
                 onChange={e => { void uploadDocument(e.target.files?.[0]); e.target.value = '' }}/>
             </div>
             {(selected.documents ?? []).length === 0 ? <p className="muted">尚未上传报告原文或结构化清单</p> :

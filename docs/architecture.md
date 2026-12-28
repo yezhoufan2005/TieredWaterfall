@@ -137,7 +137,7 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | 导出 | `GET /api/tasks/{id}/export` |
 | 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
 | 报告级项目规则 | `GET /api/report-rules`、`POST /api/report-rules`、`POST /api/report-rules/{id}/disable` |
-| 报告文档 | `POST /api/reports/{id}/documents`（PDF、DOCX、HTML、JSON、CSV、XLSX） |
+| 报告文档 | `POST /api/reports/{id}/documents`（PDF、DOCX、HTML、JSON、CSV、XLSX、PNG/JPG；OCR 为可选回调） |
 | 报告模型辅助 | `GET/POST /api/reports/{id}/model`、`GET /api/reports/{id}/model/outbound`、`GET /api/reports/{id}/model/calls`、`POST /api/reports/{id}/model/adopt` |
 
 `GET /` 在设置静态目录时提供前端构建产物，非 `/api` 路径回落静态资源。

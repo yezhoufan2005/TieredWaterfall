@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
 from backend.app.api import create_app
-from backend.app.documents import parse_document
+from backend.app.documents import OcrPage, parse_document
 
 
 def build_pdf(text: str = "") -> bytes:
@@ -152,6 +152,58 @@ def test_parse_structured_manifest_csv_and_xlsx():
     assert xlsx_doc.tables[0].headers == ["指标", "数值"]
 
 
+def test_parse_scanned_pdf_without_ocr_marks_manual():
+    scanned = parse_document("scan.pdf", build_pdf())
+    assert scanned.status == "需人工补录"
+    assert any("OCR" in issue for issue in scanned.issues)
+
+
+def test_parse_image_and_scanned_pdf_with_ocr_engine():
+    calls: list[tuple[str, int | None]] = []
+
+    def fake_ocr(filename: str, content: bytes, page: int | None) -> OcrPage:
+        calls.append((filename, page))
+        assert content
+        return OcrPage(
+            text="1.1 概况\n全年供水量 120 亿立方米",
+            engine="fake-ocr",
+            issues=["识别置信度较低"],
+        )
+
+    image = parse_document("scan.png", b"\x89PNG\r\n", ocr=fake_ocr)
+    assert image.kind == "image" and image.status == "部分解析"
+    assert image.pages == 1
+    assert image.method == "OCR（fake-ocr）"
+    assert image.sections[0].heading == "1.1 概况"
+    assert image.sections[0].page == 1
+    assert image.sections[0].source == "图片第 1 页（OCR · fake-ocr）"
+    assert any("请人工核对" in issue for issue in image.issues)
+    assert any("识别置信度较低" in issue for issue in image.issues)
+    assert calls == [("scan.png", None)]
+
+    scanned = parse_document("scan.pdf", build_pdf(), ocr=fake_ocr)
+    assert scanned.kind == "pdf" and scanned.status == "部分解析"
+    assert scanned.sections[0].page == 1
+    assert scanned.sections[0].source == "第 1 页（OCR · fake-ocr）"
+    assert any("请人工核对" in issue for issue in scanned.issues)
+    assert calls[-1] == ("scan.pdf", 1)
+
+
+def test_parse_image_without_ocr_marks_manual():
+    image = parse_document("photo.jpg", b"fake-jpg")
+    assert image.kind == "image" and image.status == "需人工补录"
+    assert any("OCR" in issue for issue in image.issues)
+
+
+def test_parse_image_with_failing_ocr_stays_manual():
+    def broken_ocr(filename: str, content: bytes, page: int | None) -> OcrPage:
+        raise RuntimeError("模型不可用")
+
+    image = parse_document("photo.jpeg", b"fake-jpg", ocr=broken_ocr)
+    assert image.status == "需人工补录"
+    assert any("OCR 失败" in issue for issue in image.issues)
+
+
 def test_parse_rejects_unsupported_suffix():
     try:
         parse_document("report.txt", b"x")
@@ -159,6 +211,40 @@ def test_parse_rejects_unsupported_suffix():
         assert "仅支持" in str(exc)
     else:
         raise AssertionError("应拒绝不支持的格式")
+
+
+def test_report_document_upload_uses_injected_ocr(tmp_path):
+    def fake_ocr(filename: str, content: bytes, page: int | None) -> OcrPage:
+        return OcrPage(text="1 综述\n图片中的供水总量", engine="fake-ocr")
+
+    with TestClient(create_app(tmp_path / "tasks.db", model=False, ocr=fake_ocr)) as client:
+        created = client.post(
+            "/api/reports",
+            json={
+                "name": "图像报告",
+                "metadata": {
+                    "title": "示例图像报告",
+                    "reportType": "汛情简报",
+                    "releaseForm": "原始明细",
+                    "context": [],
+                },
+                "fields": [
+                    {"id": 2, "table": "DEMO_STATION", "tableNote": "", "code": "STNM", "note": ""}
+                ],
+                "demo": True,
+            },
+        )
+        assert created.status_code == 201, created.text
+        report_id = created.json()["id"]
+        uploaded = client.post(
+            f"/api/reports/{report_id}/documents",
+            files={"file": ("page.jpg", b"fake-jpg", "image/jpeg")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        document = uploaded.json()["documents"][0]
+        assert document["kind"] == "image"
+        assert document["status"] == "部分解析"
+        assert document["sections"][0]["source"].startswith("图片第 1 页（OCR")
 
 
 def test_report_document_upload_updates_evidence_and_invalidates_review(tmp_path):
