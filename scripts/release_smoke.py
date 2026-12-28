@@ -25,9 +25,11 @@ SAMPLE = [
 ]
 
 
-def request(url: str, payload: dict | None = None) -> bytes:
-    data = None if payload is None else json.dumps(payload).encode()
-    headers = {"Content-Type": "application/json"} if data else {}
+def request(
+    url: str, payload: dict | None = None, *, body: bytes | None = None, headers: dict | None = None
+) -> bytes:
+    data = body if body is not None else None if payload is None else json.dumps(payload).encode()
+    headers = headers or ({"Content-Type": "application/json"} if data else {})
     req = urllib.request.Request(url, data=data, headers=headers)
     try:
         with urllib.request.urlopen(req, timeout=10) as response:
@@ -96,7 +98,87 @@ def smoke(base: str) -> dict:
     with zipfile.ZipFile(BytesIO(content)) as book:
         if "xl/workbook.xml" not in book.namelist():
             raise SystemExit("导出文件不是有效的工作簿")
-    return {"rows": len(rows), "statuses": dict(statuses), "reopened": _reopen(base, task["id"])}
+    report = _report_smoke(base, task["id"])
+    return {
+        "rows": len(rows),
+        "statuses": dict(statuses),
+        "reopened": _reopen(base, task["id"]),
+        "report": report,
+    }
+
+
+def _upload(url: str, filename: str, content: bytes, content_type: str) -> bytes:
+    boundary = "----tiered-waterfall-smoke"
+    body = (
+        (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+            f"Content-Type: {content_type}\r\n\r\n"
+        ).encode()
+        + content
+        + f"\r\n--{boundary}--\r\n".encode()
+    )
+    return request(
+        url,
+        body=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+
+
+def _report_smoke(base: str, task_id: int) -> dict:
+    report = json.loads(
+        request(
+            base + "/api/reports",
+            {
+                "name": "发布校验报告",
+                "taskId": task_id,
+                "metadata": {
+                    "title": "合成水资源公报",
+                    "reportType": "年度水资源公报",
+                    "sharingScope": "内部使用",
+                    "releaseForm": "原始明细",
+                    "context": [],
+                },
+                "demo": True,
+            },
+        )
+    )
+    manifest = json.dumps(
+        {
+            "sections": [{"heading": "1 综述", "page": 2, "text": "全年供水量 120 亿立方米"}],
+            "tables": [
+                {
+                    "caption": "表 1 供水量",
+                    "page": 2,
+                    "headers": ["指标", "数值"],
+                    "rows": [["供水量", "120"]],
+                }
+            ],
+        },
+        ensure_ascii=False,
+    ).encode()
+    uploaded = json.loads(
+        _upload(
+            f"{base}/api/reports/{report['id']}/documents",
+            "report-manifest.json",
+            manifest,
+            "application/json",
+        )
+    )
+    if uploaded["documents"][-1]["status"] != "已解析":
+        raise SystemExit("报告结构化清单解析失败")
+    content = request(f"{base}/api/reports/{report['id']}/export")
+    with zipfile.ZipFile(BytesIO(content)) as book:
+        workbook = book.read("xl/workbook.xml").decode("utf-8")
+        if "报告结论" not in workbook or "字段依据" not in workbook:
+            raise SystemExit("报告导出缺少工作表")
+    model = json.loads(request(f"{base}/api/reports/{report['id']}/model"))
+    if model.get("promptVersion") != "report-assist-v1":
+        raise SystemExit("报告模型辅助状态异常")
+    return {
+        "id": report["id"],
+        "status": uploaded["conclusion"]["status"],
+        "documents": len(uploaded["documents"]),
+    }
 
 
 def _reopen(base: str, task_id: int) -> bool:
