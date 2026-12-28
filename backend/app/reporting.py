@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
-from .documents import ReportDocument, document_evidence
+from .documents import ParseJob, ReportDocument, document_evidence
 from .domain import CELL_TEXT, Description, Grade, RecordRow, Required
 
 ContextKind = Literal[
@@ -251,6 +251,7 @@ class Report(BaseModel):
     conclusion: ReportConclusion
     history: list[ReportReview] = Field(default_factory=list)
     documents: list[ReportDocument] = Field(default_factory=list)
+    parseJobs: list[ParseJob] = Field(default_factory=list)
     template: ReportTemplate | None = None
     templateHints: list[TemplateHint] = Field(default_factory=list)
 

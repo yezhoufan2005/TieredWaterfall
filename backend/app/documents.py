@@ -101,6 +101,31 @@ class ReportDocument(BaseModel):
     createdAt: datetime | None = None
 
 
+ParseJobStatus = Literal["排队中", "解析中", "已完成", "已中断", "失败"]
+
+
+class ParseJob(BaseModel):
+    """后台解析任务。原文件不落库，只保存状态、结果引用和可重试标记"""
+
+    model_config = ConfigDict(extra="forbid")
+    id: int = 0
+    reportId: int
+    filename: str
+    kind: DocumentKind
+    status: ParseJobStatus
+    attempts: int = 0
+    documentId: int | None = None
+    documentStatus: DocumentStatus | None = None
+    message: str = ""
+    issues: list[str] = Field(default_factory=list)
+    retryable: bool = False
+    timeoutSeconds: int | None = None
+    createdAt: datetime | None = None
+    startedAt: datetime | None = None
+    finishedAt: datetime | None = None
+    durationMs: int | None = None
+
+
 def _sanitize(value: str) -> str:
     # 排除 Excel/模型契约不允许的控制字符，保留换行和制表符
     return re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", " ", value)

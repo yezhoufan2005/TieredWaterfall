@@ -1,0 +1,163 @@
+"""报告文档后台解析任务的执行器：并发限制、超时、重试与中断提示
+
+原文件内容只在内存中保留到解析成功；失败或超时的任务保留内容以便重试，
+进程退出后由存储层把未完成任务标记为已中断
+"""
+
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
+from datetime import UTC, datetime
+
+from .documents import DocumentKind, OcrEngine, ParseJob, parse_document
+from .store import Conflict, Store
+
+
+class ParseQueue:
+    def __init__(
+        self,
+        store: Store,
+        ocr: OcrEngine | None = None,
+        max_workers: int = 2,
+        timeout_seconds: int = 120,
+    ):
+        self.store = store
+        self.ocr = ocr
+        self.timeout_seconds = timeout_seconds
+        self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="parse")
+        # 仅保存尚未成功解析或可重试的原文件，成功或进程退出后清除
+        self._contents: dict[int, bytes] = {}
+        self._lock = threading.Lock()
+
+    def submit(self, job: ParseJob, content: bytes) -> ParseJob:
+        with self._lock:
+            self._contents[job.id] = content
+        self._schedule(job.id, job.filename, content, job.timeoutSeconds or self.timeout_seconds)
+        return self.store.get_parse_job(job.id) or job
+
+    def retry(
+        self,
+        job_id: int,
+        content: bytes | None = None,
+        filename: str | None = None,
+        kind: DocumentKind | None = None,
+    ) -> ParseJob:
+        job = self.store.get_parse_job(job_id)
+        if job is None:
+            raise LookupError
+        if job.status not in {"失败", "已中断"}:
+            raise Conflict("仅失败或已中断的解析任务可重试")
+        if content is None:
+            with self._lock:
+                content = self._contents.get(job_id)
+        if content is None:
+            raise Conflict("原文件未保留，请重新上传")
+        if filename:
+            job = (
+                self.store.update_parse_job(job_id, filename=filename, kind=kind or job.kind) or job
+            )
+        with self._lock:
+            self._contents[job_id] = content
+        self._schedule(job.id, job.filename, content, job.timeoutSeconds or self.timeout_seconds)
+        return self.store.get_parse_job(job_id) or job
+
+    def has_content(self, job_id: int) -> bool:
+        with self._lock:
+            return job_id in self._contents
+
+    def shutdown(self) -> None:
+        self._executor.shutdown(wait=False, cancel_futures=True)
+        with self._lock:
+            self._contents.clear()
+
+    def _schedule(self, job_id: int, filename: str, content: bytes, timeout: int) -> None:
+        current = self.store.get_parse_job(job_id)
+        if current is None:
+            return
+        job = self.store.update_parse_job(
+            job_id,
+            status="排队中",
+            attempts=current.attempts + 1,
+            message="",
+            issues=[],
+            documentId=None,
+            documentStatus=None,
+            retryable=False,
+            startedAt=None,
+            finishedAt=None,
+            durationMs=None,
+        )
+        if job is None:
+            return
+        thread = threading.Thread(
+            target=self._run,
+            args=(job_id, filename, content, timeout, job.attempts),
+            daemon=True,
+        )
+        thread.start()
+
+    def _run(self, job_id: int, filename: str, content: bytes, timeout: int, attempt: int) -> None:
+        started = datetime.now(UTC)
+        current = self.store.update_parse_job(
+            job_id, expected="排队中", status="解析中", startedAt=started
+        )
+        if current is None:
+            return
+        future = self._executor.submit(parse_document, filename, content, self.ocr)
+        try:
+            document = future.result(timeout=timeout)
+        except FutureTimeoutError:
+            self._fail(
+                job_id,
+                attempt,
+                f"解析超时（超过 {timeout} 秒），可重试或重新上传",
+                started,
+            )
+            return
+        except Exception as exc:  # noqa: BLE001
+            self._fail(job_id, attempt, f"解析失败：{exc}", started)
+            return
+        if not self._active(job_id, attempt):
+            return
+        if document.status == "解析失败":
+            self._fail(job_id, attempt, "；".join(document.issues) or "解析失败", started)
+            return
+        try:
+            report = self.store.add_report_document(current.reportId, document)
+        except LookupError:
+            self._fail(job_id, attempt, "报告不存在，解析结果未保存", started)
+            return
+        saved = report.documents[-1] if report.documents else document
+        finished = datetime.now(UTC)
+        self.store.update_parse_job(
+            job_id,
+            expected="解析中",
+            status="已完成",
+            documentId=saved.id,
+            documentStatus=document.status,
+            issues=document.issues,
+            message="",
+            retryable=False,
+            finishedAt=finished,
+            durationMs=int((finished - started).total_seconds() * 1000),
+        )
+        with self._lock:
+            self._contents.pop(job_id, None)
+
+    def _active(self, job_id: int, attempt: int) -> bool:
+        job = self.store.get_parse_job(job_id)
+        return bool(job and job.status == "解析中" and job.attempts == attempt)
+
+    def _fail(self, job_id: int, attempt: int, message: str, started: datetime) -> None:
+        if not self._active(job_id, attempt):
+            return
+        finished = datetime.now(UTC)
+        self.store.update_parse_job(
+            job_id,
+            expected="解析中",
+            status="失败",
+            message=message,
+            retryable=True,
+            finishedAt=finished,
+            durationMs=int((finished - started).total_seconds() * 1000),
+        )

@@ -19,7 +19,7 @@ from sqlalchemy import MetaData, create_engine, func, select
 from sqlalchemy.dialects.sqlite import insert
 
 from .catalog import classify
-from .documents import ReportDocument
+from .documents import DocumentKind, ParseJob, ReportDocument
 from .domain import (
     Candidate,
     Catalog,
@@ -134,6 +134,7 @@ class Store:
                 "report_documents",
                 "report_suggestions",
                 "report_model_calls",
+                "report_parse_jobs",
             ],
         )
         self.catalogs, self.tasks, self.records, self.settings_table, self.runs, self.calls = (
@@ -146,6 +147,7 @@ class Store:
         self.report_document_table = metadata.tables["report_documents"]
         self.report_suggestion_table = metadata.tables["report_suggestions"]
         self.report_call_table = metadata.tables["report_model_calls"]
+        self.report_parse_job_table = metadata.tables["report_parse_jobs"]
         # 上次进程退出时仍在运行的批次无法继续，标记为中断，可从界面重新发起
         with self.engine.begin() as conn:
             for run_id, payload in conn.execute(
@@ -155,6 +157,27 @@ class Store:
                     self.runs.update()
                     .where(self.runs.c.id == run_id)
                     .values(status="已中断", payload={**payload, "status": "已中断"})
+                )
+            # 后台解析原文件只在内存，进程退出后无法继续；明确标记中断并提示重新上传
+            now = datetime.now(UTC)
+            for job_id, payload in conn.execute(
+                select(
+                    self.report_parse_job_table.c.id, self.report_parse_job_table.c.payload
+                ).where(self.report_parse_job_table.c.status.in_(("排队中", "解析中")))
+            ):
+                job = ParseJob.model_validate(payload)
+                job = job.model_copy(
+                    update={
+                        "status": "已中断",
+                        "message": "服务重启，解析任务已中断，请重新上传文件",
+                        "retryable": False,
+                        "finishedAt": now,
+                    }
+                )
+                conn.execute(
+                    self.report_parse_job_table.update()
+                    .where(self.report_parse_job_table.c.id == job_id)
+                    .values(status="已中断", payload=job.model_dump(mode="json"))
                 )
 
     def create(self, name: str, fields: list[Metadata], catalog: Catalog) -> Task:
@@ -263,7 +286,22 @@ class Store:
                 payloads = own.scalars(query).all()
         return [ReportDocument.model_validate(payload) for payload in payloads]
 
-    def _report_from_row(self, row, task: Task, documents=()) -> Report:
+    def _parse_jobs(self, report_id: int, conn=None) -> list[ParseJob]:
+        table = self.report_parse_job_table
+        query = (
+            select(table.c.payload)
+            .where(table.c.report_id == report_id)
+            .order_by(table.c.id.desc())
+            .limit(20)
+        )
+        if conn is not None:
+            payloads = conn.scalars(query).all()
+        else:
+            with self.engine.connect() as own:
+                payloads = own.scalars(query).all()
+        return [ParseJob.model_validate(payload) for payload in payloads]
+
+    def _report_from_row(self, row, task: Task, documents=(), parse_jobs=()) -> Report:
         metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
         history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
         rules = [ReportRule.model_validate(item) for item in row.payload.get("rules", [])]
@@ -288,6 +326,7 @@ class Store:
             conclusion=conclusion,
             history=history,
             documents=documents,
+            parseJobs=list(parse_jobs),
             template=template,
             templateHints=hints,
         )
@@ -314,7 +353,7 @@ class Store:
         task = self.get(row.task_id)
         if task is None:
             return None
-        return self._report_from_row(row, task, self._documents(row.id))
+        return self._report_from_row(row, task, self._documents(row.id), self._parse_jobs(row.id))
 
     def list_reports(self, limit: int) -> list[ReportSummary]:
         with self.engine.connect() as conn:
@@ -340,7 +379,9 @@ class Store:
             task = self.get(row.task_id)
             if task is None:
                 continue
-            report = self._report_from_row(row, task, self._documents(row.id))
+            report = self._report_from_row(
+                row, task, self._documents(row.id), self._parse_jobs(row.id)
+            )
             summaries.append(
                 ReportSummary(
                     id=report.id,
@@ -433,6 +474,74 @@ class Store:
             if not result.rowcount:
                 raise Conflict
         return self.get_report(report_id)  # type: ignore[return-value]
+
+    def create_parse_job(
+        self, report_id: int, filename: str, kind: DocumentKind, timeout_seconds: int
+    ) -> ParseJob:
+        """排队一个后台解析任务，原文件内容由调用方保留在内存"""
+        now = datetime.now(UTC)
+        job = ParseJob(
+            reportId=report_id,
+            filename=filename,
+            kind=kind,
+            status="排队中",
+            timeoutSeconds=timeout_seconds,
+            createdAt=now,
+        )
+        with self.engine.begin() as conn:
+            exists = conn.scalar(select(self.reports.c.id).where(self.reports.c.id == report_id))
+            if not exists:
+                raise LookupError
+            job_id = conn.execute(
+                self.report_parse_job_table.insert().values(
+                    report_id=report_id,
+                    created_at=now,
+                    status="排队中",
+                    payload=job.model_dump(mode="json"),
+                )
+            ).inserted_primary_key[0]
+            saved = job.model_copy(update={"id": job_id})
+            conn.execute(
+                self.report_parse_job_table.update()
+                .where(self.report_parse_job_table.c.id == job_id)
+                .values(payload=saved.model_dump(mode="json"))
+            )
+        return saved
+
+    def get_parse_job(self, job_id: int) -> ParseJob | None:
+        with self.engine.connect() as conn:
+            payload = conn.scalar(
+                select(self.report_parse_job_table.c.payload).where(
+                    self.report_parse_job_table.c.id == job_id
+                )
+            )
+        return ParseJob.model_validate(payload) if payload else None
+
+    def update_parse_job(
+        self, job_id: int, expected: str | None = None, **changes
+    ) -> ParseJob | None:
+        """更新后台任务状态。指定 expected 时仅在当前状态匹配时更新，避免超时与迟到结果互相覆盖"""
+        table = self.report_parse_job_table
+        with self.engine.begin() as conn:
+            row = (
+                conn.execute(select(table.c.status, table.c.payload).where(table.c.id == job_id))
+                .mappings()
+                .first()
+            )
+            if not row:
+                return None
+            if expected is not None and row.status != expected:
+                return None
+            job = ParseJob.model_validate(row.payload).model_copy(update=changes)
+            conn.execute(
+                table.update()
+                .where(table.c.id == job_id)
+                .values(status=job.status, payload=job.model_dump(mode="json"))
+            )
+        return job
+
+    def list_parse_jobs(self, report_id: int) -> list[ParseJob]:
+        return self._parse_jobs(report_id)
 
     def add_report_document(self, report_id: int, document: ReportDocument) -> Report:
         """保存解析后的报告文档，并推进报告版本以使旧复核失效"""

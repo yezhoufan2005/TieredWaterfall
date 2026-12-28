@@ -208,8 +208,47 @@ export interface paths {
         /**
          * Upload Report Document
          * @description 上传报告原文或结构化清单，解析后保留页码、章节、表格和来源位置
+         *
+         *     background=true 时只排队并返回 202，由后台任务解析，避免长 PDF/OCR 阻塞请求
          */
         post: operations["upload_report_document_api_reports__report_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/parse-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Parse Jobs */
+        get: operations["list_parse_jobs_api_reports__report_id__parse_jobs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/parse-jobs/{job_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Parse Job
+         * @description 重试失败或已中断的解析任务；未保留原文件时可同时重新上传
+         */
+        post: operations["retry_parse_job_api_reports__report_id__parse_jobs__job_id__retry_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -669,6 +708,11 @@ export interface components {
              */
             file: string;
         };
+        /** Body_retry_parse_job_api_reports__report_id__parse_jobs__job_id__retry_post */
+        Body_retry_parse_job_api_reports__report_id__parse_jobs__job_id__retry_post: {
+            /** File */
+            file?: string | null;
+        };
         /** Body_upload_report_document_api_reports__report_id__documents_post */
         Body_upload_report_document_api_reports__report_id__documents_post: {
             /**
@@ -941,6 +985,62 @@ export interface components {
             /** Strictrules */
             strictRules: string[];
         };
+        /**
+         * ParseJob
+         * @description 后台解析任务。原文件不落库，只保存状态、结果引用和可重试标记
+         */
+        ParseJob: {
+            /**
+             * Id
+             * @default 0
+             */
+            id: number;
+            /** Reportid */
+            reportId: number;
+            /** Filename */
+            filename: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "pdf" | "docx" | "html" | "json" | "csv" | "xlsx" | "image";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "排队中" | "解析中" | "已完成" | "已中断" | "失败";
+            /**
+             * Attempts
+             * @default 0
+             */
+            attempts: number;
+            /** Documentid */
+            documentId?: number | null;
+            /** Documentstatus */
+            documentStatus?: ("已解析" | "部分解析" | "需人工补录" | "解析失败") | null;
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+            /** Issues */
+            issues?: string[];
+            /**
+             * Retryable
+             * @default false
+             */
+            retryable: boolean;
+            /** Timeoutseconds */
+            timeoutSeconds?: number | null;
+            /** Createdat */
+            createdAt?: string | null;
+            /** Startedat */
+            startedAt?: string | null;
+            /** Finishedat */
+            finishedAt?: string | null;
+            /** Durationms */
+            durationMs?: number | null;
+        };
         /** Preview */
         Preview: {
             /** Fields */
@@ -1083,6 +1183,8 @@ export interface components {
             history?: components["schemas"]["ReportReview"][];
             /** Documents */
             documents?: components["schemas"]["ReportDocument"][];
+            /** Parsejobs */
+            parseJobs?: components["schemas"]["ParseJob"][];
             template?: components["schemas"]["ReportTemplate"] | null;
             /** Templatehints */
             templateHints?: components["schemas"]["TemplateHint"][];
@@ -2362,7 +2464,9 @@ export interface operations {
     };
     upload_report_document_api_reports__report_id__documents_post: {
         parameters: {
-            query?: never;
+            query?: {
+                background?: boolean;
+            };
             header?: never;
             path: {
                 report_id: number;
@@ -2377,6 +2481,73 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_parse_jobs_api_reports__report_id__parse_jobs_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ParseJob"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_parse_job_api_reports__report_id__parse_jobs__job_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+                job_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_retry_parse_job_api_reports__report_id__parse_jobs__job_id__retry_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
