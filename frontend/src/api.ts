@@ -163,6 +163,18 @@ export async function reviewReport(report_id: number, body: ReportReview): Promi
   }))
 }
 
+export async function uploadReportDocument(report_id: number, file: File): Promise<Report> {
+  return unwrap(await api.POST('/api/reports/{report_id}/documents', {
+    params: { path: { report_id } },
+    body: { file: file.name },
+    bodySerializer: () => {
+      const form = new FormData()
+      form.append('file', file)
+      return form
+    },
+  }))
+}
+
 export async function listReportRules(demo = false): Promise<ReportRule[]> {
   return unwrap(await api.GET('/api/report-rules', { params: { query: { demo } } }))
 }

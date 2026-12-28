@@ -21,6 +21,7 @@ from xlrd.compdoc import CompDocError
 from .assist import STRICT_RULES, Skip, allowed_paths
 from .assist import preview as outbound
 from .catalog import CATALOG, REFERENCES
+from .documents import MAX_DOCUMENT_BYTES, SUFFIX_KIND, parse_document
 from .domain import (
     CELL_TEXT,
     Candidate,
@@ -321,6 +322,23 @@ def create_app(
             )
         except Conflict as exc:
             raise HTTPException(409, "报告已更新，请刷新后重新核对") from exc
+        except LookupError as exc:
+            raise HTTPException(404, "报告不存在") from exc
+
+    @app.post("/api/reports/{report_id}/documents", status_code=201)
+    def upload_report_document(report_id: int, file: UploadFile) -> Report:
+        """上传报告原文或结构化清单，解析后保留页码、章节、表格和来源位置"""
+        suffix = Path(file.filename or "").suffix.lower()
+        if suffix not in SUFFIX_KIND:
+            raise HTTPException(415, "仅支持 PDF、DOCX、HTML、JSON、CSV 和 XLSX")
+        content = file.file.read(MAX_DOCUMENT_BYTES + 1)
+        if len(content) > MAX_DOCUMENT_BYTES:
+            raise HTTPException(413, "文件超过 200 MB")
+        if not content:
+            raise HTTPException(422, "文件为空")
+        document = parse_document(file.filename or "未命名", content)
+        try:
+            return app.state.store.add_report_document(report_id, document)
         except LookupError as exc:
             raise HTTPException(404, "报告不存在") from exc
 

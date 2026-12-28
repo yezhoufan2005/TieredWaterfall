@@ -18,6 +18,7 @@ from sqlalchemy import MetaData, create_engine, func, select
 from sqlalchemy.dialects.sqlite import insert
 
 from .catalog import classify
+from .documents import ReportDocument
 from .domain import (
     Candidate,
     Catalog,
@@ -120,7 +121,14 @@ class Store:
         names = ["catalogs", "tasks", "records", "settings", "model_runs", "model_calls"]
         metadata.reflect(
             bind=self.engine,
-            only=[*names, "suggestions", "project_rules", "reports", "report_rules"],
+            only=[
+                *names,
+                "suggestions",
+                "project_rules",
+                "reports",
+                "report_rules",
+                "report_documents",
+            ],
         )
         self.catalogs, self.tasks, self.records, self.settings_table, self.runs, self.calls = (
             metadata.tables[name] for name in names
@@ -129,6 +137,7 @@ class Store:
         self.rule_table = metadata.tables["project_rules"]
         self.reports = metadata.tables["reports"]
         self.report_rule_table = metadata.tables["report_rules"]
+        self.report_document_table = metadata.tables["report_documents"]
         # 上次进程退出时仍在运行的批次无法继续，标记为中断，可从界面重新发起
         with self.engine.begin() as conn:
             for run_id, payload in conn.execute(
@@ -227,12 +236,24 @@ class Store:
             ).inserted_primary_key[0]
         return self.get_report(report_id)  # type: ignore[return-value]
 
-    def _report_from_row(self, row, task: Task) -> Report:
+    def _documents(self, report_id: int, conn=None) -> list[ReportDocument]:
+        table = self.report_document_table
+        query = select(table.c.payload).where(table.c.report_id == report_id).order_by(table.c.id)
+        if conn is not None:
+            payloads = conn.scalars(query).all()
+        else:
+            with self.engine.connect() as own:
+                payloads = own.scalars(query).all()
+        return [ReportDocument.model_validate(payload) for payload in payloads]
+
+    def _report_from_row(self, row, task: Task, documents=()) -> Report:
         metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
         history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
         rules = [ReportRule.model_validate(item) for item in row.payload.get("rules", [])]
-        auto = conclude(metadata, task.rows, task.id, rules)
-        conclusion = apply_review(auto, history, report_fingerprint(metadata, task.rows))
+        documents = list(documents)
+        auto = conclude(metadata, task.rows, task.id, rules, documents)
+        fingerprint = report_fingerprint(metadata, task.rows, documents)
+        conclusion = apply_review(auto, history, fingerprint)
         return Report(
             id=row.id,
             name=row.name,
@@ -246,6 +267,7 @@ class Store:
             createdAt=row.created_at.replace(tzinfo=UTC) if row.created_at else datetime.now(UTC),
             conclusion=conclusion,
             history=history,
+            documents=documents,
         )
 
     def get_report(self, report_id: int) -> Report | None:
@@ -270,7 +292,7 @@ class Store:
         task = self.get(row.task_id)
         if task is None:
             return None
-        return self._report_from_row(row, task)
+        return self._report_from_row(row, task, self._documents(row.id))
 
     def list_reports(self, limit: int) -> list[ReportSummary]:
         with self.engine.connect() as conn:
@@ -296,7 +318,7 @@ class Store:
             task = self.get(row.task_id)
             if task is None:
                 continue
-            report = self._report_from_row(row, task)
+            report = self._report_from_row(row, task, self._documents(row.id))
             summaries.append(
                 ReportSummary(
                     id=report.id,
@@ -369,8 +391,9 @@ class Store:
             metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
             history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
             rules = [ReportRule.model_validate(item) for item in row.payload.get("rules", [])]
-            auto = conclude(metadata, task.rows, task.id, rules)
-            fingerprint = report_fingerprint(metadata, task.rows)
+            documents = self._documents(report_id, conn)
+            auto = conclude(metadata, task.rows, task.id, rules, documents)
+            fingerprint = report_fingerprint(metadata, task.rows, documents)
             current = apply_review(auto, history, fingerprint)
             review = make_review(request, current, fingerprint)
             updated_history = [*history, review]
@@ -385,6 +408,39 @@ class Store:
             )
             if not result.rowcount:
                 raise Conflict
+        return self.get_report(report_id)  # type: ignore[return-value]
+
+    def add_report_document(self, report_id: int, document: ReportDocument) -> Report:
+        """保存解析后的报告文档，并推进报告版本以使旧复核失效"""
+        with self.engine.begin() as conn:
+            row = (
+                conn.execute(select(self.reports.c.version).where(self.reports.c.id == report_id))
+                .mappings()
+                .first()
+            )
+            if not row:
+                raise LookupError
+            result = conn.execute(
+                self.report_document_table.insert().values(
+                    report_id=report_id,
+                    filename=document.filename,
+                    kind=document.kind,
+                    created_at=document.createdAt or datetime.now(UTC),
+                    payload={},
+                )
+            )
+            document_id = result.inserted_primary_key[0]
+            saved = document.model_copy(update={"id": document_id})
+            conn.execute(
+                self.report_document_table.update()
+                .where(self.report_document_table.c.id == document_id)
+                .values(payload=saved.model_dump(mode="json"))
+            )
+            conn.execute(
+                self.reports.update()
+                .where(self.reports.c.id == report_id)
+                .values(version=row.version + 1)
+            )
         return self.get_report(report_id)  # type: ignore[return-value]
 
     def report_rules(self, demo: bool) -> list[ReportRule]:
