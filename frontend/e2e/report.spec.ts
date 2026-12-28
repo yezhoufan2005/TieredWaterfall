@@ -23,12 +23,15 @@ test('报告工作台创建、上下文提级、复核、字段变化联动与�
 
   await detail.getByRole('button', { name: '调整上下文' }).click()
   const contextDialog = page.getByRole('dialog')
-  await contextDialog.getByRole('button', { name: '添加' }).click()
-  await contextDialog.locator('.context-row input.ant-input').first().fill('多个业务部门')
+  await contextDialog.getByRole('button', { name: '添加' }).first().click()
+  await contextDialog.locator('.context-row:not(.scene-row):not(.association-row) input.ant-input').first().fill('多个业务部门')
+  await contextDialog.locator('.scene-row input.ant-input').first().fill('全国水文测站数据')
+  await contextDialog.locator('.scene-row input.ant-input').nth(1).fill('报告说明第 3 节')
   await contextDialog.getByRole('button', { name: '保存并重新推导' }).click()
   await expect(detail).toContainText('4 级')
   await expect(detail).toContainText('重要数据')
   await expect(detail).toContainText('R2 · 组合放大')
+  await expect(detail).toContainText('场景 · 覆盖度：全国水文测站数据')
 
   await detail.getByRole('button', { name: '人工复核' }).click()
   const reviewDialog = page.getByRole('dialog')
@@ -44,7 +47,7 @@ test('报告工作台创建、上下文提级、复核、字段变化联动与�
   })
   expect(changed.status()).toBe(200)
   await page.reload()
-  await expect(detail).toContainText('字段结果已更新')
+  await expect(detail).toContainText('报告字段或上下文已更新')
   await expect(detail).toContainText('待复核')
 
   const download = page.waitForEvent('download')

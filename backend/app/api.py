@@ -41,6 +41,9 @@ from .reporting import (
     ReportMetadata,
     ReportMetadataRequest,
     ReportReviewRequest,
+    ReportRule,
+    ReportRuleDisableRequest,
+    ReportRuleRequest,
     ReportSummary,
 )
 from .runner import Runner, budget_left, current, start_of_day
@@ -332,6 +335,27 @@ def create_app(
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="report-{report.id}.xlsx"'},
         )
+
+    @app.get("/api/report-rules")
+    def list_report_rules(demo: bool = False) -> list[ReportRule]:
+        return app.state.store.report_rules(demo)
+
+    @app.post("/api/report-rules", status_code=201)
+    def approve_report_rule(request: ReportRuleRequest) -> ReportRule:
+        """人工批准报告级项目规则，只影响之后新建的报告任务"""
+        try:
+            return app.state.store.add_report_rule(request)
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/api/report-rules/{rule_id}/disable")
+    def disable_report_rule(rule_id: int, request: ReportRuleDisableRequest) -> ReportRule:
+        try:
+            return app.state.store.disable_report_rule(rule_id, request)
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except LookupError as exc:
+            raise HTTPException(404, "报告级项目规则不存在") from exc
 
     @app.post("/api/tasks/{task_id}/rows/{row_id}/reviews")
     def review(task_id: int, row_id: int, change: ReviewRequest) -> RecordRow:

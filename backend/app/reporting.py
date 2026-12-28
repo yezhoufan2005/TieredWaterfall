@@ -21,15 +21,21 @@ ContextKind = Literal[
     "规模",
     "深度",
     "覆盖度",
+    "重要性",
     "事件场景",
     "脱敏",
     "其他",
 ]
+AssociationKind = Literal["同表关联", "跨表关联", "对象-位置", "对象-精度", "对象-时间", "其他"]
 SharingScope = Literal["内部使用", "跨部门共享", "公开服务", "其他"]
 ReleaseForm = Literal["原始明细", "汇总统计", "脱敏结果", "其他"]
 ReportStatus = Literal["已匹配", "待复核", "已复核"]
 AdjustmentEffect = Literal["提级", "降级候选", "转复核", "说明"]
 EvidenceKind = Literal["字段", "规则", "标准", "上下文", "复核"]
+ReportRuleFactor = Literal[
+    "关联部门", "精度", "规模", "深度", "覆盖度", "重要性", "事件场景", "脱敏", "字段关联", "其他"
+]
+ReportRuleEffect = Literal["提级", "转复核", "说明"]
 
 
 class ContextItem(BaseModel):
@@ -41,6 +47,35 @@ class ContextItem(BaseModel):
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=500, pattern=CELL_TEXT),
     ]
+    source: Description = ""
+
+
+class SceneFactor(BaseModel):
+    """场景画像中的单个定级要素，值由人工或后续解析层填写，保留来源"""
+
+    model_config = ConfigDict(extra="forbid")
+    value: Description = ""
+    source: Description = ""
+
+
+class SceneProfile(BaseModel):
+    """报告场景画像，对应 SL/T 864 第 6.3 节定级要素"""
+
+    model_config = ConfigDict(extra="forbid")
+    coverage: SceneFactor = Field(default_factory=SceneFactor)
+    precision: SceneFactor = Field(default_factory=SceneFactor)
+    scale: SceneFactor = Field(default_factory=SceneFactor)
+    depth: SceneFactor = Field(default_factory=SceneFactor)
+    importance: SceneFactor = Field(default_factory=SceneFactor)
+
+
+class ReportAssociation(BaseModel):
+    """报告内字段关联，引用同一字段任务中的来源序号"""
+
+    model_config = ConfigDict(extra="forbid")
+    kind: AssociationKind
+    rowIds: list[int] = Field(min_length=1, max_length=20)
+    description: Description = ""
     source: Description = ""
 
 
@@ -57,6 +92,55 @@ class ReportMetadata(BaseModel):
     releaseForm: ReleaseForm = "汇总统计"
     description: Description = ""
     context: list[ContextItem] = Field(default_factory=list, max_length=100)
+    sceneProfile: SceneProfile = Field(default_factory=SceneProfile)
+    associations: list[ReportAssociation] = Field(default_factory=list, max_length=100)
+
+
+class ReportRule(BaseModel):
+    """人工批准的报告级项目规则，创建报告时冻结快照，停用不影响已建报告"""
+
+    id: int
+    name: Required
+    factor: ReportRuleFactor
+    match: Required
+    effect: ReportRuleEffect
+    reason: Required
+    standard: Description = ""
+    approver: Required
+    approvedAt: datetime
+    origin: Description = ""
+    demo: bool = False
+    disabledAt: datetime | None = None
+    disabledBy: str = ""
+    disabledReason: str = ""
+
+    def evidence(self) -> "Evidence":
+        return Evidence(
+            kind="规则",
+            ref=f"report-rule:{self.id}",
+            label=self.name,
+            detail=f"{self.factor} 命中“{self.match}”，效果：{self.effect}",
+            source=self.standard or "报告级项目规则",
+        )
+
+
+class ReportRuleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: Required
+    factor: ReportRuleFactor
+    match: Required
+    effect: ReportRuleEffect
+    reason: Required
+    standard: Description = ""
+    approver: Required
+    origin: Description = ""
+    demo: bool = Field(default=False, strict=True)
+
+
+class ReportRuleDisableRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    by: Required
+    reason: Required
 
 
 class Evidence(BaseModel):
@@ -111,6 +195,8 @@ class Report(BaseModel):
     metadata: ReportMetadata
     taskId: int
     catalogVersion: str
+    rulesVersion: str = "report-v1"
+    rules: list[ReportRule] = Field(default_factory=list)
     demo: bool = False
     version: int = 0
     createdAt: datetime
@@ -177,10 +263,10 @@ def _field_evidence(row: RecordRow, task_id: int) -> Evidence:
     )
 
 
-def _context_evidence(index: int, item: ContextItem) -> Evidence:
+def _context_evidence(index: int, item: ContextItem, prefix: str = "context") -> Evidence:
     return Evidence(
         kind="上下文",
-        ref=f"context:{index}",
+        ref=f"{prefix}:{index}",
         label=item.kind,
         detail=item.value,
         source=item.source or "报告上下文",
@@ -205,9 +291,41 @@ def _amplify_matches(item: ContextItem) -> bool:
         return any(word in value for word in ("大规模", "海量", "100亿", "1000TB", "千万", "亿条"))
     if item.kind == "深度":
         return any(word in value for word in ("深度关联", "多维", "融合", "挖掘"))
+    if item.kind == "覆盖度":
+        return any(word in value for word in ("全国", "全流域", "跨流域", "跨省", "大范围"))
+    if item.kind == "重要性":
+        return value not in {"", "无", "一般", "低", "否"}
     if item.kind == "事件场景":
-        return value != "无"
+        return value not in {"", "无"}
     return False
+
+
+def _scene_context(metadata: ReportMetadata) -> list[ContextItem]:
+    """把场景画像转成与上下文项一致的证据输入，保留人工填写的来源"""
+    profile = metadata.sceneProfile
+    factors = [
+        ("覆盖度", profile.coverage),
+        ("精度", profile.precision),
+        ("规模", profile.scale),
+        ("深度", profile.depth),
+        ("重要性", profile.importance),
+    ]
+    return [
+        ContextItem(kind=kind, value=factor.value, source=factor.source or "报告场景画像")
+        for kind, factor in factors
+        if factor.value.strip()
+    ]
+
+
+def _association_matches(association: ReportAssociation) -> bool:
+    return association.kind in {"跨表关联", "对象-位置", "对象-精度", "对象-时间"}
+
+
+def _rule_matches(rule: ReportRule, items: list[ContextItem], associations: list[str]) -> bool:
+    match = rule.match.strip()
+    if rule.factor == "字段关联":
+        return any(match in value for value in associations)
+    return any(item.kind == rule.factor and match in item.value for item in items)
 
 
 def _derived_evidence(metadata: ReportMetadata) -> Evidence:
@@ -220,8 +338,13 @@ def _derived_evidence(metadata: ReportMetadata) -> Evidence:
     )
 
 
-def conclude(metadata: ReportMetadata, rows: list[RecordRow], task_id: int) -> ReportConclusion:
-    """按字段结果和报告上下文生成报告级结论。不修改字段结果"""
+def conclude(
+    metadata: ReportMetadata,
+    rows: list[RecordRow],
+    task_id: int,
+    rules: list[ReportRule] | tuple[ReportRule, ...] = (),
+) -> ReportConclusion:
+    """按字段结果、报告上下文、场景画像和项目规则生成报告级结论。不修改字段结果"""
     confirmed = [r for r in rows if r.status in {"已匹配", "已复核"} and r.result is not None]
     pending = [r for r in rows if r.status in {"待确认", "待复核"}]
     gaps: list[str] = []
@@ -256,12 +379,74 @@ def conclude(metadata: ReportMetadata, rows: list[RecordRow], task_id: int) -> R
     current_grade = baseline_grade
     needs_review = bool(pending)
 
-    # R2 组合放大：命中的上下文项合并为一条提级，最多提一级，避免重复叠加
-    matched = [(i, item) for i, item in enumerate(metadata.context) if _amplify_matches(item)]
-    if matched:
+    # 字段关联：引用缺失、引用未确认字段或关联类型与实际表关系冲突时进入复核
+    row_map = {r.id: r for r in rows}
+    valid_associations: list[tuple[int, ReportAssociation, list[RecordRow]]] = []
+    association_invalid = False
+    for index, association in enumerate(metadata.associations):
+        refs = [row_map.get(row_id) for row_id in association.rowIds]
+        missing = [
+            row_id for row_id, row in zip(association.rowIds, refs, strict=True) if row is None
+        ]
+        if missing:
+            gaps.append(f"字段关联 #{index + 1} 引用的字段不存在：{missing}")
+            association_invalid = True
+            continue
+        rows_ref = [row for row in refs if row is not None]
+        if len(rows_ref) < 2:
+            gaps.append(f"字段关联 #{index + 1} 需至少引用两个字段")
+            association_invalid = True
+            continue
+        if association.kind == "跨表关联" and len({r.table for r in rows_ref}) < 2:
+            gaps.append(f"字段关联 #{index + 1} 标记为跨表关联，但引用字段属于同一张表")
+            association_invalid = True
+            continue
+        if any(r.status not in {"已匹配", "已复核"} or r.result is None for r in rows_ref):
+            gaps.append(f"字段关联 #{index + 1} 引用了尚未确认分类分级的字段")
+            association_invalid = True
+            continue
+        valid_associations.append((index, association, rows_ref))
+    if association_invalid:
+        needs_review = True
+
+    scene_items = _scene_context(metadata)
+    context_items = list(metadata.context) + scene_items
+    context_with_refs = [(f"context:{i}", item) for i, item in enumerate(metadata.context)] + [
+        (f"scene:{i}", item) for i, item in enumerate(scene_items)
+    ]
+    matched = [(ref, item) for ref, item in context_with_refs if _amplify_matches(item)]
+    amplifying_associations = [
+        (index, association, rows_ref)
+        for index, association, rows_ref in valid_associations
+        if _association_matches(association)
+    ]
+    amplified = False
+
+    # R2 组合放大：上下文、场景画像和有效字段关联合并为一次提级，最多提一级
+    if matched or amplifying_associations:
         to_grade = min(5, baseline_grade + 1)
         if to_grade > baseline_grade:
-            evidence.extend(_context_evidence(i, item) for i, item in matched)
+            context_evidence = [
+                _context_evidence(int(ref.split(":", 1)[1]), item, ref.split(":", 1)[0])
+                for ref, item in matched
+            ]
+            association_evidence = [
+                Evidence(
+                    kind="上下文",
+                    ref=f"association:{index}",
+                    label=association.kind,
+                    detail=(association.description or "字段关联")
+                    + "（"
+                    + "、".join(f"{r.table}.{r.code}" for r in rows_ref)
+                    + "）",
+                    source=association.source or "报告字段关联",
+                )
+                for index, association, rows_ref in amplifying_associations
+            ]
+            evidence.extend(context_evidence)
+            evidence.extend(association_evidence)
+            for _, _, rows_ref in amplifying_associations:
+                evidence.extend(_field_evidence(row, task_id) for row in rows_ref)
             evidence.append(
                 _standard_evidence(
                     "组合放大",
@@ -269,7 +454,11 @@ def conclude(metadata: ReportMetadata, rows: list[RecordRow], task_id: int) -> R
                     "SL/T 864—2026 第 6.4 节 a)",
                 )
             )
-            evidence.append(_rule_evidence("R2", "组合放大", "报告上下文命中定级要素提级条件"))
+            evidence.append(
+                _rule_evidence("R2", "组合放大", "报告上下文或字段关联命中定级要素提级条件")
+            )
+            reasons = [item.kind for _, item in matched]
+            reasons.extend(association.kind for _, association, _ in amplifying_associations)
             adjustments.append(
                 Adjustment(
                     ruleId="R2",
@@ -277,12 +466,87 @@ def conclude(metadata: ReportMetadata, rows: list[RecordRow], task_id: int) -> R
                     effect="提级",
                     fromGrade=baseline_grade,
                     toGrade=to_grade,
-                    reason="报告上下文命中组合放大条件：" + "；".join(i.kind for _, i in matched),
+                    reason="报告上下文、场景画像或字段关联命中组合放大条件：" + "；".join(reasons),
                     standard="SL/T 864—2026 第 6.4 节 a)",
-                    evidence=[_context_evidence(i, item) for i, item in matched],
+                    evidence=[*context_evidence, *association_evidence],
                 )
             )
             current_grade = to_grade
+            amplified = True
+
+    # 报告级项目规则：仅使用报告创建时冻结的规则快照，不读取之后新增或停用的规则
+    association_texts = [
+        f"{association.kind} {association.description}" for _, association, _ in valid_associations
+    ]
+    matched_rules = [
+        rule
+        for rule in rules
+        if rule.disabledAt is None and _rule_matches(rule, context_items, association_texts)
+    ]
+    if matched_rules:
+        effects = {rule.effect for rule in matched_rules}
+        evidence.extend(rule.evidence() for rule in matched_rules)
+        if len(effects) > 1:
+            needs_review = True
+            gaps.append("多条报告级项目规则效果冲突，需人工复核")
+            adjustments.append(
+                Adjustment(
+                    ruleId="R6",
+                    title="规则冲突",
+                    effect="转复核",
+                    fromGrade=baseline_grade,
+                    toGrade=current_grade,
+                    reason="多条报告级项目规则同时命中且效果不一致",
+                    standard="SL/T 864—2026 第 7 章审核流程",
+                    evidence=[rule.evidence() for rule in matched_rules],
+                )
+            )
+        for rule in matched_rules:
+            if rule.effect == "提级":
+                if not amplified:
+                    to_grade = min(5, baseline_grade + 1)
+                    current_grade = max(current_grade, to_grade)
+                    amplified = True
+                adjustments.append(
+                    Adjustment(
+                        ruleId=f"RP-{rule.id}",
+                        title=rule.name,
+                        effect="提级",
+                        fromGrade=baseline_grade,
+                        toGrade=current_grade,
+                        reason=rule.reason,
+                        standard=rule.standard or "人工批准的报告级项目规则",
+                        evidence=[rule.evidence()],
+                    )
+                )
+            elif rule.effect == "转复核":
+                needs_review = True
+                gaps.append(f"报告级项目规则 {rule.id} 要求转复核")
+                adjustments.append(
+                    Adjustment(
+                        ruleId=f"RP-{rule.id}",
+                        title=rule.name,
+                        effect="转复核",
+                        fromGrade=baseline_grade,
+                        toGrade=current_grade,
+                        reason=rule.reason,
+                        standard=rule.standard or "人工批准的报告级项目规则",
+                        evidence=[rule.evidence()],
+                    )
+                )
+            else:
+                adjustments.append(
+                    Adjustment(
+                        ruleId=f"RP-{rule.id}",
+                        title=rule.name,
+                        effect="说明",
+                        fromGrade=baseline_grade,
+                        toGrade=current_grade,
+                        reason=rule.reason,
+                        standard=rule.standard or "人工批准的报告级项目规则",
+                        evidence=[rule.evidence()],
+                    )
+                )
 
     # R3 场景冲突：公开服务与较高基线级别不匹配，转人工核对共享范围或脱敏
     if metadata.sharingScope == "公开服务" and baseline_grade >= 3:
@@ -389,7 +653,7 @@ def apply_review(
         return conclusion.model_copy(
             update={
                 "status": "待复核",
-                "gaps": [*conclusion.gaps, "字段结果已更新，请重新复核报告"],
+                "gaps": [*conclusion.gaps, "报告字段或上下文已更新，请重新复核报告"],
             }
         )
     if last.decision == "转复核":

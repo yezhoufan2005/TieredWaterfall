@@ -196,6 +196,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Report Rules */
+        get: operations["list_report_rules_api_report_rules_get"];
+        put?: never;
+        /**
+         * Approve Report Rule
+         * @description 人工批准报告级项目规则，只影响之后新建的报告任务
+         */
+        post: operations["approve_report_rule_api_report_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-rules/{rule_id}/disable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Disable Report Rule */
+        post: operations["disable_report_rule_api_report_rules__rule_id__disable_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/rows/{row_id}/reviews": {
         parameters: {
             query?: never;
@@ -607,7 +645,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "关联部门" | "精度" | "规模" | "深度" | "覆盖度" | "事件场景" | "脱敏" | "其他";
+            kind: "关联部门" | "精度" | "规模" | "深度" | "覆盖度" | "重要性" | "事件场景" | "脱敏" | "其他";
             /** Value */
             value: string;
             /**
@@ -851,6 +889,13 @@ export interface components {
             /** Catalogversion */
             catalogVersion: string;
             /**
+             * Rulesversion
+             * @default report-v1
+             */
+            rulesVersion: string;
+            /** Rules */
+            rules?: components["schemas"]["ReportRule"][];
+            /**
              * Demo
              * @default false
              */
@@ -868,6 +913,29 @@ export interface components {
             conclusion: components["schemas"]["ReportConclusion"];
             /** History */
             history?: components["schemas"]["ReportReview"][];
+        };
+        /**
+         * ReportAssociation
+         * @description 报告内字段关联，引用同一字段任务中的来源序号
+         */
+        ReportAssociation: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "同表关联" | "跨表关联" | "对象-位置" | "对象-精度" | "对象-时间" | "其他";
+            /** Rowids */
+            rowIds: number[];
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
         };
         /** ReportConclusion */
         ReportConclusion: {
@@ -964,6 +1032,9 @@ export interface components {
             description: string;
             /** Context */
             context?: components["schemas"]["ContextItem"][];
+            sceneProfile?: components["schemas"]["SceneProfile"];
+            /** Associations */
+            associations?: components["schemas"]["ReportAssociation"][];
         };
         /** ReportMetadataRequest */
         ReportMetadataRequest: {
@@ -1037,6 +1108,107 @@ export interface components {
             reason: string;
             /** Reviewer */
             reviewer: string;
+        };
+        /**
+         * ReportRule
+         * @description 人工批准的报告级项目规则，创建报告时冻结快照，停用不影响已建报告
+         */
+        ReportRule: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Factor
+             * @enum {string}
+             */
+            factor: "关联部门" | "精度" | "规模" | "深度" | "覆盖度" | "重要性" | "事件场景" | "脱敏" | "字段关联" | "其他";
+            /** Match */
+            match: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "提级" | "转复核" | "说明";
+            /** Reason */
+            reason: string;
+            /**
+             * Standard
+             * @default
+             */
+            standard: string;
+            /** Approver */
+            approver: string;
+            /**
+             * Approvedat
+             * Format: date-time
+             */
+            approvedAt: string;
+            /**
+             * Origin
+             * @default
+             */
+            origin: string;
+            /**
+             * Demo
+             * @default false
+             */
+            demo: boolean;
+            /** Disabledat */
+            disabledAt?: string | null;
+            /**
+             * Disabledby
+             * @default
+             */
+            disabledBy: string;
+            /**
+             * Disabledreason
+             * @default
+             */
+            disabledReason: string;
+        };
+        /** ReportRuleDisableRequest */
+        ReportRuleDisableRequest: {
+            /** By */
+            by: string;
+            /** Reason */
+            reason: string;
+        };
+        /** ReportRuleRequest */
+        ReportRuleRequest: {
+            /** Name */
+            name: string;
+            /**
+             * Factor
+             * @enum {string}
+             */
+            factor: "关联部门" | "精度" | "规模" | "深度" | "覆盖度" | "重要性" | "事件场景" | "脱敏" | "字段关联" | "其他";
+            /** Match */
+            match: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "提级" | "转复核" | "说明";
+            /** Reason */
+            reason: string;
+            /**
+             * Standard
+             * @default
+             */
+            standard: string;
+            /** Approver */
+            approver: string;
+            /**
+             * Origin
+             * @default
+             */
+            origin: string;
+            /**
+             * Demo
+             * @default false
+             */
+            demo: boolean;
         };
         /** ReportSummary */
         ReportSummary: {
@@ -1161,6 +1333,33 @@ export interface components {
             disclosure: string;
             /** Model */
             model: string;
+        };
+        /**
+         * SceneFactor
+         * @description 场景画像中的单个定级要素，值由人工或后续解析层填写，保留来源
+         */
+        SceneFactor: {
+            /**
+             * Value
+             * @default
+             */
+            value: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+        };
+        /**
+         * SceneProfile
+         * @description 报告场景画像，对应 SL/T 864 第 6.3 节定级要素
+         */
+        SceneProfile: {
+            coverage?: components["schemas"]["SceneFactor"];
+            precision?: components["schemas"]["SceneFactor"];
+            scale?: components["schemas"]["SceneFactor"];
+            depth?: components["schemas"]["SceneFactor"];
+            importance?: components["schemas"]["SceneFactor"];
         };
         /** StandardField */
         StandardField: {
@@ -1756,6 +1955,105 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_report_rules_api_report_rules_get: {
+        parameters: {
+            query?: {
+                demo?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRule"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_report_rule_api_report_rules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_report_rule_api_report_rules__rule_id__disable_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                rule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRuleDisableRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportRule"];
+                };
             };
             /** @description Validation Error */
             422: {

@@ -2,20 +2,34 @@ import { useEffect, useState } from 'react'
 import { Button, Input, Modal, Select, message } from 'antd'
 import { ArrowLeft, CheckCheck, Download, FileText, History, PencilLine, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import {
-  createReport, getReport, listReports, listTasks, reviewReport, updateReportMetadata,
-  type Report, type ReportMetadata, type ReportSummary, type TaskSummary,
+  createReport, createReportRule, disableReportRule, getReport, listReportRules, listReports,
+  listTasks, reviewReport, updateReportMetadata,
+  type Report, type ReportMetadata, type ReportRule, type ReportSummary, type TaskSummary,
 } from './api'
 
 type ContextItem = NonNullable<ReportMetadata['context']>[number]
-type Dialog = 'create' | 'context' | 'review'
+type Association = NonNullable<ReportMetadata['associations']>[number]
+type SceneKey = 'coverage' | 'precision' | 'scale' | 'depth' | 'importance'
+type Dialog = 'create' | 'context' | 'review' | 'rules'
 
 const contextKinds: ContextItem['kind'][] = [
-  '关联部门', '精度', '规模', '深度', '覆盖度', '事件场景', '脱敏', '其他',
+  '关联部门', '精度', '规模', '深度', '覆盖度', '重要性', '事件场景', '脱敏', '其他',
 ]
+const associationKinds: Association['kind'][] = ['同表关联', '跨表关联', '对象-位置', '对象-精度', '对象-时间', '其他']
+const sceneKeys: [SceneKey, string][] = [
+  ['coverage', '覆盖度'], ['precision', '精度'], ['scale', '规模'], ['depth', '深度'], ['importance', '重要性'],
+]
+const ruleFactors = ['关联部门', '精度', '规模', '深度', '覆盖度', '重要性', '事件场景', '脱敏', '字段关联', '其他'] as const
+const ruleEffects = ['提级', '转复核', '说明'] as const
 
 const emptyMeta = (): ReportMetadata => ({
   title: '', reportType: '', issuer: '', issuedAt: '', region: '', period: '', purpose: '',
   sharingScope: '内部使用', releaseForm: '原始明细', description: '', context: [],
+  sceneProfile: {
+    coverage: {value: '', source: ''}, precision: {value: '', source: ''}, scale: {value: '', source: ''},
+    depth: {value: '', source: ''}, importance: {value: '', source: ''},
+  },
+  associations: [],
 })
 
 function MetadataForm({ value, onChange }: {
@@ -27,6 +41,14 @@ function MetadataForm({ value, onChange }: {
   const context = value.context ?? []
   function setContext(index: number, next: ContextItem) {
     set('context', context.map((item, i) => i === index ? next : item))
+  }
+  const scene = value.sceneProfile ?? {}
+  function setScene(key: SceneKey, next: {value?: string; source?: string}) {
+    set('sceneProfile', {...scene, [key]: {...(scene[key] ?? {value: '', source: ''}), ...next}})
+  }
+  const associations = value.associations ?? []
+  function setAssociation(index: number, next: Association) {
+    set('associations', associations.map((item, i) => i === index ? next : item))
   }
   return <div className="report-form">
     <label>报告标题<Input value={value.title} onChange={e => set('title', e.target.value)} maxLength={256}/></label>
@@ -43,6 +65,14 @@ function MetadataForm({ value, onChange }: {
         options={['原始明细', '汇总统计', '脱敏结果', '其他'].map(name => ({ value: name, label: name }))}/></label>
     </div>
     <label>报告说明<Input.TextArea rows={2} value={value.description} onChange={e => set('description', e.target.value)} maxLength={2000}/></label>
+    <div className="context-head"><strong>场景画像</strong><span className="muted">定级要素由人工或解析结果填写，保留来源</span></div>
+    {sceneKeys.map(([key, label]) => <div className="context-row scene-row" key={key}>
+      <span className="context-kind">{label}</span>
+      <Input value={scene[key]?.value ?? ''} onChange={e => setScene(key, {value: e.target.value})}
+        placeholder={`${label}取值，例如高精度 / 全流域 / 大规模`}/>
+      <Input value={scene[key]?.source ?? ''} onChange={e => setScene(key, {source: e.target.value})}
+        placeholder="来源，例如报告说明第 3 节"/>
+    </div>)}
     <div className="context-head">
       <strong>上下文项</strong>
       <Button size="small" icon={<Plus size={14}/>} onClick={() => set('context', [...context, {kind: '关联部门', value: '', source: ''}])}>添加</Button>
@@ -57,6 +87,25 @@ function MetadataForm({ value, onChange }: {
         placeholder="来源，例如报告说明第 2 节"/>
       <Button type="text" aria-label="删除上下文项" icon={<Trash2 size={15}/>}
         onClick={() => set('context', context.filter((_, i) => i !== index))}/>
+    </div>)}
+    <div className="context-head">
+      <strong>字段关联</strong>
+      <Button size="small" icon={<Plus size={14}/>} onClick={() => set('associations', [...associations, {kind: '跨表关联', rowIds: [], description: '', source: ''}])}>添加</Button>
+    </div>
+    {associations.length === 0 && <p className="muted">未填写字段关联。跨表、对象-位置、对象-精度、对象-时间关联可触发组合放大校验</p>}
+    {associations.map((item, index) => <div className="context-row association-row" key={index}>
+      <Select value={item.kind} onChange={next => setAssociation(index, {...item, kind: next})}
+        options={associationKinds.map(kind => ({ value: kind, label: kind }))}/>
+      <Input value={item.rowIds.join(',')} onChange={e => setAssociation(index, {
+        ...item,
+        rowIds: e.target.value.split(/[,，\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0),
+      })} placeholder="字段来源序号，如 2,3"/>
+      <Input value={item.description} onChange={e => setAssociation(index, {...item, description: e.target.value})}
+        placeholder="关联说明"/>
+      <Input value={item.source} onChange={e => setAssociation(index, {...item, source: e.target.value})}
+        placeholder="来源，例如表 1-2 说明"/>
+      <Button type="text" aria-label="删除字段关联" icon={<Trash2 size={15}/>}
+        onClick={() => set('associations', associations.filter((_, i) => i !== index))}/>
     </div>)}
   </div>
 }
@@ -128,6 +177,104 @@ function ReviewDialog({ report, close, busy, save }: {
   </Modal>
 }
 
+type RuleForm = {
+  name: string
+  factor: ReportRule['factor']
+  match: string
+  effect: ReportRule['effect']
+  reason: string
+  standard: string
+  approver: string
+  origin: string
+}
+
+const emptyRule = (): RuleForm => ({
+  name: '', factor: '关联部门', match: '', effect: '提级', reason: '', standard: '', approver: '', origin: '',
+})
+
+function RulesDialog({ close }: { close: () => void }) {
+  const [rules, setRules] = useState<ReportRule[]>([])
+  const [form, setForm] = useState<RuleForm>(emptyRule)
+  const [stopping, setStopping] = useState<{rule: ReportRule; by: string; reason: string}>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function refresh() {
+    setRules(await listReportRules(false))
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    listReportRules(false).then(items => { if (!cancelled) setRules(items) }).catch(e => {
+      if (!cancelled) setError(e instanceof Error ? e.message : '规则加载失败')
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  async function submit(action: () => Promise<void>) {
+    setBusy(true)
+    setError('')
+    try { await action(); await refresh() } catch (e) {
+      setError(e instanceof Error ? e.message : '请求失败')
+    } finally { setBusy(false) }
+  }
+
+  const valid = form.name.trim() && form.match.trim() && form.reason.trim() && form.approver.trim()
+  return <Modal open title="报告级项目规则" width={780} onCancel={close}
+    footer={<Button onClick={close}>关闭</Button>}>
+    <p className="muted">规则在创建报告时冻结到快照，停用不影响已建报告，只影响之后新建报告；报告级规则只能提级、转复核或说明，不直接降级</p>
+    {error && <div className="notice" role="alert">{error}</div>}
+    <section>
+      <h4>规则列表</h4>
+      {rules.length === 0 && <p className="muted">尚未批准报告级项目规则</p>}
+      {rules.map(rule => <div className="entry" key={rule.id}>
+        <strong>#{rule.id} {rule.name} · {rule.factor}：{rule.match} · {rule.effect}</strong>
+        <p>{rule.reason}</p>
+        <small>批准人 {rule.approver} · {rule.approvedAt ? new Date(rule.approvedAt).toLocaleString() : ''}
+          {rule.standard && ` · ${rule.standard}`}{rule.origin && ` · ${rule.origin}`}
+          {rule.disabledAt ? ` · 已停用（${rule.disabledBy}：${rule.disabledReason}）` : ''}</small>
+        {!rule.disabledAt && <Button size="small" onClick={() => setStopping({rule, by: '', reason: ''})}>停用</Button>}
+      </div>)}
+    </section>
+    {stopping && <div className="entry">
+      <strong>停用规则 #{stopping.rule.id}</strong>
+      <div className="report-form-grid">
+        <label>停用人<Input value={stopping.by} onChange={e => setStopping({...stopping, by: e.target.value})}/></label>
+        <label>停用依据<Input value={stopping.reason} onChange={e => setStopping({...stopping, reason: e.target.value})}/></label>
+      </div>
+      <div className="report-actions">
+        <Button size="small" danger disabled={busy || !stopping.by.trim() || !stopping.reason.trim()}
+          onClick={() => void submit(async () => {
+            await disableReportRule(stopping.rule.id, {by: stopping.by.trim(), reason: stopping.reason.trim()})
+            setStopping(undefined)
+          })}>确认停用</Button>
+        <Button size="small" onClick={() => setStopping(undefined)}>取消</Button>
+      </div>
+    </div>}
+    <div className="context-head"><strong>批准新规则</strong></div>
+    <div className="report-form-grid">
+      <label>规则名称<Input value={form.name} onChange={e => setForm({...form, name: e.target.value})}/></label>
+      <label>命中要素<Select value={form.factor} onChange={next => setForm({...form, factor: next})}
+        options={ruleFactors.map(name => ({value: name, label: name}))}/></label>
+      <label>命中文本<Input value={form.match} onChange={e => setForm({...form, match: e.target.value})}/></label>
+      <label>效果<Select value={form.effect} onChange={next => setForm({...form, effect: next})}
+        options={ruleEffects.map(name => ({value: name, label: name}))}/></label>
+      <label>审批人<Input value={form.approver} onChange={e => setForm({...form, approver: e.target.value})}/></label>
+      <label>标准依据<Input value={form.standard} onChange={e => setForm({...form, standard: e.target.value})}
+        placeholder="SL/T 864—2026 第 6.4 节"/></label>
+    </div>
+    <label>规则依据<Input.TextArea rows={2} value={form.reason} onChange={e => setForm({...form, reason: e.target.value})}/></label>
+    <label>来源/批准场景<Input value={form.origin} onChange={e => setForm({...form, origin: e.target.value})}/></label>
+    <Button type="primary" style={{marginTop: 10}} loading={busy} disabled={!valid}
+      onClick={() => void submit(async () => {
+        await createReportRule({...form, name: form.name.trim(), match: form.match.trim(),
+          reason: form.reason.trim(), approver: form.approver.trim(), standard: form.standard.trim(),
+          origin: form.origin.trim(), demo: false})
+        setForm(emptyRule())
+      })}>批准规则</Button>
+  </Modal>
+}
+
 export function Reports({ taskId }: { taskId: number }) {
   const [reports, setReports] = useState<ReportSummary[]>([])
   const [selected, setSelected] = useState<Report>()
@@ -193,6 +340,7 @@ export function Reports({ taskId }: { taskId: number }) {
       <span className="product">报告级分类分级</span>
       <span className="mode">SL/T 864 · 1 至 5 级</span>
       <Button type="text" icon={<ArrowLeft size={16}/>} onClick={() => { location.href = `?task=${taskId}` }}>返回字段核对</Button>
+      <Button type="text" icon={<ShieldCheck size={16}/>} onClick={() => setDialog('rules')}>报告规则</Button>
       <Button type="text" icon={<RefreshCw size={16}/>} onClick={() => void refreshList(selected?.id)}>刷新</Button>
     </header>
     <div className="task">
@@ -233,7 +381,7 @@ export function Reports({ taskId }: { taskId: number }) {
             <h4><ShieldCheck size={17}/>报告级结论</h4>
             <strong>{conclusion.path || '未形成分类路径'}</strong>
             <div className="grade-row"><span>报告级别</span><b>{conclusion.grade ?? '–'} 级{conclusion.gradeLevel && ` · ${conclusion.gradeLevel}`}</b></div>
-            <p className="source">基线：{conclusion.baselineGrade ?? '–'} 级 · {conclusion.baselinePath || '未形成'} · 目录 {selected.catalogVersion}</p>
+            <p className="source">基线：{conclusion.baselineGrade ?? '–'} 级 · {conclusion.baselinePath || '未形成'} · 目录 {selected.catalogVersion} · 规则 {selected.rulesVersion}</p>
             {conclusion.mixed && <p className="notice">报告包含多个分类路径：{(conclusion.paths ?? []).join('；')}</p>}
             {(conclusion.gaps ?? []).map(gap => <p className="notice" key={gap}>{gap}</p>)}
             <div className="report-actions">
@@ -261,11 +409,24 @@ export function Reports({ taskId }: { taskId: number }) {
           <section>
             <h4><FileText size={16}/>上下文与场景</h4>
             <p className="source">{selected.metadata.description || '未填写报告说明'}</p>
-            {(selected.metadata.context ?? []).length === 0 ? <p className="muted">未记录上下文项</p> :
-              (selected.metadata.context ?? []).map((item, index) => <div className="entry" key={index}>
-                <strong>{item.kind}：{item.value}</strong>
-                {item.source && <p>{item.source}</p>}
-              </div>)}
+            {sceneKeys.map(([key, label]) => {
+              const factor = selected.metadata.sceneProfile?.[key]
+              return factor?.value ? <div className="entry" key={key}>
+                <strong>场景 · {label}：{factor.value}</strong>
+                {factor.source && <p>{factor.source}</p>}
+              </div> : null
+            })}
+            {(selected.metadata.context ?? []).length === 0 && sceneKeys.every(([key]) => !selected.metadata.sceneProfile?.[key]?.value) &&
+              <p className="muted">未记录上下文项与场景画像</p>}
+            {(selected.metadata.context ?? []).map((item, index) => <div className="entry" key={index}>
+              <strong>{item.kind}：{item.value}</strong>
+              {item.source && <p>{item.source}</p>}
+            </div>)}
+            {(selected.metadata.associations ?? []).map((item, index) => <div className="entry" key={`a-${index}`}>
+              <strong>{item.kind} · 字段 {item.rowIds.join('、')}</strong>
+              <p>{item.description || '未填写关联说明'}</p>
+              {item.source && <small>{item.source}</small>}
+            </div>)}
           </section>
           <section>
             <h4><History size={16}/>复核记录</h4>
@@ -284,6 +445,7 @@ export function Reports({ taskId }: { taskId: number }) {
         await refreshList(created.id)
         setSelected(created)
       })}/>}
+    {dialog === 'rules' && <RulesDialog close={() => setDialog(undefined)}/>}
     {selected && conclusion && dialog === 'context' && <ContextDialog report={selected} busy={busy}
       close={() => setDialog(undefined)} save={meta => submit(async () => {
         const updated = await updateReportMetadata(selected.id, { version: selected.version, metadata: meta })

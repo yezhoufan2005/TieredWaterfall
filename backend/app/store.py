@@ -33,6 +33,9 @@ from .reporting import (
     ReportMetadata,
     ReportReview,
     ReportReviewRequest,
+    ReportRule,
+    ReportRuleDisableRequest,
+    ReportRuleRequest,
     ReportSummary,
     apply_review,
     conclude,
@@ -115,13 +118,17 @@ class Store:
             command.upgrade(config, "head")
         metadata = MetaData()
         names = ["catalogs", "tasks", "records", "settings", "model_runs", "model_calls"]
-        metadata.reflect(bind=self.engine, only=[*names, "suggestions", "project_rules", "reports"])
+        metadata.reflect(
+            bind=self.engine,
+            only=[*names, "suggestions", "project_rules", "reports", "report_rules"],
+        )
         self.catalogs, self.tasks, self.records, self.settings_table, self.runs, self.calls = (
             metadata.tables[name] for name in names
         )
         self.suggestion_table = metadata.tables["suggestions"]
         self.rule_table = metadata.tables["project_rules"]
         self.reports = metadata.tables["reports"]
+        self.report_rule_table = metadata.tables["report_rules"]
         # 上次进程退出时仍在运行的批次无法继续，标记为中断，可从界面重新发起
         with self.engine.begin() as conn:
             for run_id, payload in conn.execute(
@@ -195,12 +202,18 @@ class Store:
     def create_report(
         self, name: str, metadata: ReportMetadata, task_id: int, demo: bool
     ) -> Report:
-        """创建报告任务。字段结果来自已有字段任务，报告结论实时推导"""
+        """创建报告任务。冻结当前生效的报告级项目规则，结论实时推导"""
         task = self.get(task_id)
         if task is None:
             raise LookupError("字段任务不存在")
+        rules, revision = self.active_report_rules(demo)
         now = datetime.now(UTC)
-        payload = {"metadata": metadata.model_dump(mode="json"), "history": []}
+        payload = {
+            "metadata": metadata.model_dump(mode="json"),
+            "history": [],
+            "rulesVersion": f"report-v1+r{revision}",
+            "rules": [rule.model_dump(mode="json") for rule in rules],
+        }
         with self.engine.begin() as conn:
             report_id = conn.execute(
                 self.reports.insert().values(
@@ -217,7 +230,8 @@ class Store:
     def _report_from_row(self, row, task: Task) -> Report:
         metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
         history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
-        auto = conclude(metadata, task.rows, task.id)
+        rules = [ReportRule.model_validate(item) for item in row.payload.get("rules", [])]
+        auto = conclude(metadata, task.rows, task.id, rules)
         conclusion = apply_review(auto, history, report_fingerprint(metadata, task.rows))
         return Report(
             id=row.id,
@@ -225,6 +239,8 @@ class Store:
             metadata=metadata,
             taskId=task.id,
             catalogVersion=task.catalog.version,
+            rulesVersion=row.payload.get("rulesVersion", "report-v1"),
+            rules=rules,
             demo=bool(row.demo),
             version=row.version,
             createdAt=row.created_at.replace(tzinfo=UTC) if row.created_at else datetime.now(UTC),
@@ -352,7 +368,8 @@ class Store:
                 raise LookupError
             metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
             history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
-            auto = conclude(metadata, task.rows, task.id)
+            rules = [ReportRule.model_validate(item) for item in row.payload.get("rules", [])]
+            auto = conclude(metadata, task.rows, task.id, rules)
             fingerprint = report_fingerprint(metadata, task.rows)
             current = apply_review(auto, history, fingerprint)
             review = make_review(request, current, fingerprint)
@@ -369,6 +386,85 @@ class Store:
             if not result.rowcount:
                 raise Conflict
         return self.get_report(report_id)  # type: ignore[return-value]
+
+    def report_rules(self, demo: bool) -> list[ReportRule]:
+        with self.engine.connect() as conn:
+            payloads = conn.scalars(
+                select(self.report_rule_table.c.payload)
+                .where(self.report_rule_table.c.demo == demo)
+                .order_by(self.report_rule_table.c.id.desc())
+            ).all()
+        return [ReportRule.model_validate(p) for p in payloads]
+
+    def active_report_rules(self, demo: bool) -> tuple[list[ReportRule], int]:
+        """生效的报告级项目规则和修订号，创建报告时冻结规则快照"""
+        rules = self.report_rules(demo)
+        revision = len(rules) + sum(r.disabledAt is not None for r in rules)
+        return [r for r in rules if r.disabledAt is None], revision
+
+    def add_report_rule(self, request: ReportRuleRequest) -> ReportRule:
+        now = datetime.now(UTC)
+        rule = ReportRule(
+            id=0,
+            name=request.name,
+            factor=request.factor,
+            match=request.match,
+            effect=request.effect,
+            reason=request.reason,
+            standard=request.standard,
+            approver=request.approver,
+            approvedAt=now,
+            origin=request.origin,
+            demo=request.demo,
+        )
+        for existing in self.report_rules(request.demo):
+            if (
+                existing.disabledAt is None
+                and existing.factor == rule.factor
+                and existing.match == rule.match
+                and existing.effect == rule.effect
+            ):
+                raise Conflict("已有相同的生效报告级项目规则，请先停用旧规则")
+        with self.engine.begin() as conn:
+            rule_id = conn.execute(
+                self.report_rule_table.insert().values(
+                    demo=request.demo,
+                    created_at=now,
+                    disabled_at=None,
+                    payload={},
+                )
+            ).inserted_primary_key[0]
+            saved = rule.model_copy(update={"id": rule_id})
+            conn.execute(
+                self.report_rule_table.update()
+                .where(self.report_rule_table.c.id == rule_id)
+                .values(payload=saved.model_dump(mode="json"))
+            )
+        return saved
+
+    def disable_report_rule(self, rule_id: int, request: ReportRuleDisableRequest) -> ReportRule:
+        table = self.report_rule_table
+        with self.engine.begin() as conn:
+            payload = conn.scalar(select(table.c.payload).where(table.c.id == rule_id))
+            if payload is None:
+                raise LookupError
+            rule = ReportRule.model_validate(payload)
+            if rule.disabledAt:
+                raise Conflict("该报告级项目规则已停用")
+            now = datetime.now(UTC)
+            rule = rule.model_copy(
+                update={
+                    "disabledAt": now,
+                    "disabledBy": request.by,
+                    "disabledReason": request.reason,
+                }
+            )
+            conn.execute(
+                table.update()
+                .where(table.c.id == rule_id, table.c.disabled_at.is_(None))
+                .values(disabled_at=now, payload=rule.model_dump(mode="json"))
+            )
+        return rule
 
     def add_rule(self, rule: dict) -> ProjectRule:
         """写入一条人工批准的项目规则。同一术语已有生效规则时拒绝，须先停用旧规则"""

@@ -24,6 +24,9 @@ export type ReportMetadata = Schemas['ReportMetadata']
 export type ReportRequest = Schemas['ReportRequest']
 export type ReportReview = Schemas['ReportReviewRequest']
 export type ReportMetadataRequest = Schemas['ReportMetadataRequest']
+export type ReportRule = Schemas['ReportRule']
+export type ReportRuleRequest = Schemas['ReportRuleRequest']
+export type ReportRuleDisableRequest = Schemas['ReportRuleDisableRequest']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -157,5 +160,19 @@ export async function updateReportMetadata(
 export async function reviewReport(report_id: number, body: ReportReview): Promise<Report> {
   return unwrap(await api.POST('/api/reports/{report_id}/reviews', {
     params: { path: { report_id } }, body,
+  }))
+}
+
+export async function listReportRules(demo = false): Promise<ReportRule[]> {
+  return unwrap(await api.GET('/api/report-rules', { params: { query: { demo } } }))
+}
+
+export async function createReportRule(body: ReportRuleRequest): Promise<ReportRule> {
+  return unwrap(await api.POST('/api/report-rules', { body }))
+}
+
+export async function disableReportRule(rule_id: number, body: ReportRuleDisableRequest): Promise<ReportRule> {
+  return unwrap(await api.POST('/api/report-rules/{rule_id}/disable', {
+    params: { path: { rule_id } }, body,
   }))
 }

@@ -173,6 +173,7 @@ def export_report_excel(report, rows: list[RecordRow]) -> bytes:
     summary.append(["发布形式", report.metadata.releaseForm])
     summary.append(["字段任务", report.taskId])
     summary.append(["目录版本", report.catalogVersion])
+    summary.append(["规则版本", report.rulesVersion])
     summary.append([])
     summary.append(["报告分类路径", report.conclusion.path or None])
     summary.append(["报告级别", report.conclusion.grade])
@@ -204,6 +205,29 @@ def export_report_excel(report, rows: list[RecordRow]) -> bytes:
     for item in report.conclusion.evidence:
         summary.append(
             [item.kind, item.ref, item.label, item.detail, item.source or None, item.grade]
+        )
+    summary.append([])
+    summary.append(["场景画像", "取值", "来源"])
+    profile = report.metadata.sceneProfile
+    for label, factor in [
+        ("覆盖度", profile.coverage),
+        ("精度", profile.precision),
+        ("规模", profile.scale),
+        ("深度", profile.depth),
+        ("重要性", profile.importance),
+    ]:
+        if factor.value:
+            summary.append([label, factor.value, factor.source or None])
+    summary.append([])
+    summary.append(["字段关联", "字段序号", "说明", "来源"])
+    for item in report.metadata.associations:
+        summary.append(
+            [
+                item.kind,
+                ",".join(str(i) for i in item.rowIds),
+                item.description or None,
+                item.source or None,
+            ]
         )
     summary.append([])
     summary.append(["待确认缺口"])
