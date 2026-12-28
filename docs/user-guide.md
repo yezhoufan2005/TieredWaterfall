@@ -14,21 +14,17 @@ docker compose up -d --build --wait
 
 访问 http://127.0.0.1:8080/ 。端口占用时在命令前加 `TW_PORT=18080`，访问对应端口。`docker compose down` 停止并保留数据卷。首次打开自动创建 12 条合成样例，页首模式标记为“演示目录”。
 
-### 本机开发方式
+### 本机开发方式（热更新）
 
-需要 Python 3.13、uv、Node.js 24 和 pnpm 11.15.1。在两个终端均从仓库根目录启动：
+需要 Python 3.13、uv、Node.js 24 和 pnpm 11.15.1。日常校验推荐一条命令同时启动后端热重载和前端 Vite HMR，不重建镜像：
 
 ```sh
 uv sync --locked
-uv run --locked uvicorn backend.app.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir backend
-```
-
-```sh
 pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend dev --host 127.0.0.1
+uv run --locked python -m scripts.dev
 ```
 
-开发服务器把 `/api` 转发到 8000 端口。后端接口文档在 http://127.0.0.1:8000/docs 。
+打开 http://127.0.0.1:5173/ ，修改 `backend/` 后后端自动重载，修改 `frontend/` 后页面热更新，按 `Ctrl-C` 同时停止。端口占用时设置 `TW_API_PORT`、`TW_WEB_PORT` 或传 `--api-port`、`--web-port`。前端开发服务器把 `/api` 转发到后端，数据库默认在 `.local/tasks.sqlite3`。也可用 `docker compose -f compose.yaml -f compose.dev.yaml up --build --wait` 在容器中热更新。后端接口文档在 http://127.0.0.1:8000/docs 。
 
 ### 目录与业务倾向
 
@@ -164,6 +160,7 @@ pnpm --dir frontend dev --host 127.0.0.1
 | `python -m scripts.evaluate_model [--rules-only] [--score-only] [--variant ...]` | 评估模型建议或规则流程，结果留存在本机 | 按模式 |
 | `python -m scripts.ablate_development` | 开发集逐级对照，只读缓存，不调用模型 | 缓存 |
 | `python -m scripts.evaluate_reports [--materials 目录] [--output 文件]` | 报告级合成基准、消融和公开报告结构/证据覆盖评估，不调用模型 | 可选 |
+| `python -m scripts.dev [--api-port 端口] [--web-port 端口]` | 本地同时启动后端热重载和前端 Vite HMR，不重建镜像 | 否 |
 | `python -m scripts.export_experiments` | 汇总 `docs/experiments/runs.csv` | 报告 |
 
 本地检查：`uv run --locked ruff check .`、`uv run --locked ruff format --check .`、`uv run --locked pytest`、`pnpm --dir frontend lint`、`pnpm --dir frontend test`、`pnpm --dir frontend build`。本机 Chrome 端到端：`pnpm --dir frontend e2e`，默认连接 8080 端口，可通过 `TW_BASE_URL` 指定独立测试实例。

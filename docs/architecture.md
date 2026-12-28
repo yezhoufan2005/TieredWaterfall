@@ -206,7 +206,7 @@ sequenceDiagram
 ## 构建、运行与验证
 
 - 镜像：`Dockerfile` 分两阶段，Node 构建前端，Python 运行后端；运行用户 UID 10001，不含原始材料、目录、数据库或 `.env`。
-- 本地：`docker compose up -d --build --wait`；开发时分别启动 uvicorn 和 Vite。
+- 本地：`docker compose up -d --build --wait` 运行构建后的镜像；开发时用 `uv run --locked python -m scripts.dev` 一条命令启动 uvicorn 热重载和 Vite HMR，或用 `compose.dev.yaml` 在容器内热更新。
 - 检查：后端 `ruff check`、`ruff format --check`、`pytest`；前端 `pnpm lint`、`pnpm test`、`pnpm build`（含类型检查）。
 - 端到端：Playwright 在隔离 Compose 实例上验证导入、复核持久化、术语修正失效重算、分页与键盘、演示引导、模型设置与预览、项目规则批准与停用、导出下载；性能用例设置 `TW_PERF=1` 时运行。
 - CI：`.github/workflows/ci.yml` 在每次推送和 PR 运行 PR 标题校验、后端检查、前端检查、Compose 启动、契约同步和 E2E，只使用合成数据。
