@@ -76,6 +76,7 @@ function Workbench({ initial }: {initial: Task}) {
   const [configured, setConfigured] = useState(false)
   const [toast, context] = message.useMessage()
   const list = useRef<HTMLDivElement>(null)
+  const guideRef = useRef<number | null>(guide)
   const query = search.trim().toLowerCase()
   function matches(row: RecordRow) {
     const { term, result } = row
@@ -190,6 +191,7 @@ function Workbench({ initial }: {initial: Task}) {
     setSelected(fields[0].id)
     resetView()
     setShowDetail(false)
+    guideRef.current = null
     setGuide(null)
     toast.success(`已载入 ${fields.length} 个字段`)
     return created
@@ -200,11 +202,22 @@ function Workbench({ initial }: {initial: Task}) {
     const { table, code } = steps[step]
     const row = source.find(r => r.table === table && r.code === code)
     resetView()
+    guideRef.current = step
     setGuide(step)
     if (!row) return
     setSelected(row.id)
     setShowDetail(true)
     requestAnimationFrame(() => document.getElementById(`row-${row.id}`)?.scrollIntoView({block: 'nearest'}))
+  }
+
+  function moveGuide(delta: number) {
+    if (guideRef.current === null) return
+    show(Math.min(steps.length - 1, Math.max(0, guideRef.current + delta)))
+  }
+
+  function exitGuide() {
+    guideRef.current = null
+    setGuide(null)
   }
 
   async function startGuide(fresh = false) {
@@ -320,7 +333,7 @@ function Workbench({ initial }: {initial: Task}) {
       </div>
     </div>
     {guide !== null && baseVersion(task.catalog) === 'demo-v1' && <Guide step={guide} rows={rows}
-      go={show} reset={() => startGuide(true)} exit={() => setGuide(null)}/>}
+      go={moveGuide} reset={() => startGuide(true)} exit={exitGuide}/>}
     <main>
       <div className="workspace">
         <div className="tools">

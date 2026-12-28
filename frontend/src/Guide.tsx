@@ -56,7 +56,7 @@ export const steps: Step[] = [
 export function Guide({ step, rows, go, reset, exit }: {
   step: number
   rows: RecordRow[]
-  go: (step: number) => void
+  go: (delta: number) => void
   reset: () => void
   exit: () => void
 }) {
@@ -69,9 +69,9 @@ export function Guide({ step, rows, go, reset, exit }: {
       <small>{step + 1} / {steps.length}</small>
       <h2>{current.title}</h2>
       <div className="guide-actions">
-        <Button size="small" icon={<ChevronLeft size={15}/>} disabled={!step} onClick={() => go(step - 1)}>上一步</Button>
+        <Button size="small" icon={<ChevronLeft size={15}/>} disabled={!step} onClick={() => go(-1)}>上一步</Button>
         {step < steps.length - 1
-          ? <Button size="small" type="primary" onClick={() => go(step + 1)}>下一步<ChevronRight size={15}/></Button>
+          ? <Button size="small" type="primary" onClick={() => go(1)}>下一步<ChevronRight size={15}/></Button>
           : <Button size="small" type="primary" onClick={exit}>完成</Button>}
         <Button type="text" size="small" icon={<RotateCcw size={14}/>} onClick={reset}>重置样例</Button>
         <Button type="text" size="small" aria-label="结束演示" icon={<X size={15}/>} onClick={exit}/>
