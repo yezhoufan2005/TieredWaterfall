@@ -36,7 +36,13 @@ from .domain import (
     with_tendencies,
 )
 from .llm import load_config
-from .reporting import Report, ReportMetadata, ReportReviewRequest, ReportSummary
+from .reporting import (
+    Report,
+    ReportMetadata,
+    ReportMetadataRequest,
+    ReportReviewRequest,
+    ReportSummary,
+)
 from .runner import Runner, budget_left, current, start_of_day
 from .store import CallRecord, Conflict, RunState, Store, Task, TaskSummary
 from .suggestions import PROMPT_VERSION, ModelSettings
@@ -283,7 +289,7 @@ def create_app(
     @app.post("/api/reports/{report_id}/reviews")
     def review_report(report_id: int, request: ReportReviewRequest) -> Report:
         report = get_report(report_id)
-        if len(report.history) != request.version:
+        if report.version != request.version:
             raise HTTPException(409, "报告已更新，请刷新后重新核对")
         if request.decision == "调整":
             task = app.state.store.get(report.taskId)
@@ -302,6 +308,18 @@ def create_app(
             raise HTTPException(404, "报告不存在") from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.put("/api/reports/{report_id}/metadata")
+    def update_report_metadata(report_id: int, request: ReportMetadataRequest) -> Report:
+        """修改报告上下文或场景画像，便于观察报告级结论变化"""
+        try:
+            return app.state.store.update_report_metadata(
+                report_id, request.version, request.metadata
+            )
+        except Conflict as exc:
+            raise HTTPException(409, "报告已更新，请刷新后重新核对") from exc
+        except LookupError as exc:
+            raise HTTPException(404, "报告不存在") from exc
 
     @app.get("/api/reports/{report_id}/export", response_class=Response)
     def export_report(report_id: int) -> Response:

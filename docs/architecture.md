@@ -120,7 +120,7 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | 项目规则 | `GET /api/rules`、`POST /api/tasks/{id}/rows/{row}/rules`、`POST /api/rules/{rule}/disable` |
 | 模型建议 | `GET /api/model`、`PUT /api/model/settings`、`GET/POST/DELETE /api/tasks/{id}/model`、`GET /api/tasks/{id}/model/usage`、`POST /api/tasks/{id}/rows/{row}/adopt`、`POST /api/tasks/{id}/adopt`、`GET /api/tasks/{id}/rows/{row}/calls`、`GET /api/tasks/{id}/rows/{row}/outbound` |
 | 导出 | `GET /api/tasks/{id}/export` |
-| 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
+| 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
 
 `GET /` 在设置静态目录时提供前端构建产物，非 `/api` 路径回落静态资源。
 

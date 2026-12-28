@@ -36,8 +36,8 @@ from .reporting import (
     ReportSummary,
     apply_review,
     conclude,
-    field_fingerprint,
     make_review,
+    report_fingerprint,
 )
 from .suggestions import ModelSettings, Suggestion
 
@@ -218,7 +218,7 @@ class Store:
         metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
         history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
         auto = conclude(metadata, task.rows, task.id)
-        conclusion = apply_review(auto, history, field_fingerprint(task.rows))
+        conclusion = apply_review(auto, history, report_fingerprint(metadata, task.rows))
         return Report(
             id=row.id,
             name=row.name,
@@ -298,6 +298,38 @@ class Store:
             )
         return summaries
 
+    def update_report_metadata(
+        self, report_id: int, version: int, metadata: ReportMetadata
+    ) -> Report:
+        """更新报告上下文或场景信息，重新推导结论并使旧复核失效"""
+        with self.engine.begin() as conn:
+            row = (
+                conn.execute(
+                    select(
+                        self.reports.c.version,
+                        self.reports.c.payload,
+                    ).where(self.reports.c.id == report_id)
+                )
+                .mappings()
+                .first()
+            )
+            if not row:
+                raise LookupError
+            if row.version != version:
+                raise Conflict
+            payload = {
+                **row.payload,
+                "metadata": metadata.model_dump(mode="json"),
+            }
+            result = conn.execute(
+                self.reports.update()
+                .where(self.reports.c.id == report_id, self.reports.c.version == version)
+                .values(version=version + 1, payload=payload)
+            )
+            if not result.rowcount:
+                raise Conflict
+        return self.get_report(report_id)  # type: ignore[return-value]
+
     def review_report(self, report_id: int, request: ReportReviewRequest) -> Report:
         with self.engine.begin() as conn:
             row = (
@@ -321,7 +353,7 @@ class Store:
             metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
             history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
             auto = conclude(metadata, task.rows, task.id)
-            fingerprint = field_fingerprint(task.rows)
+            fingerprint = report_fingerprint(metadata, task.rows)
             current = apply_review(auto, history, fingerprint)
             review = make_review(request, current, fingerprint)
             updated_history = [*history, review]

@@ -2,7 +2,7 @@ import { StrictMode, useRef, useState, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Button, ConfigProvider, Input, Modal, Pagination, Tooltip, message } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
-import { Bot, BookOpen, Download, FileSpreadsheet, History, Keyboard, PanelRight, Presentation, Search, Upload, Waves } from 'lucide-react'
+import { Bot, BookOpen, Download, FileSpreadsheet, FileText, History, Keyboard, PanelRight, Presentation, Search, Upload, Waves } from 'lucide-react'
 import { Details, Status } from './Details'
 import { ApproveDialog, ImportDialog, ReviewDialog, RuleDialog, TaskDialog } from './Dialogs'
 import {
@@ -12,6 +12,7 @@ import {
 import { download, exportCsv } from './csv'
 import { Guide, steps } from './Guide'
 import { AdoptDialog, ModelDialog, SuggestionView, passed } from './Model'
+import { Reports } from './Reports'
 import { samples } from './samples'
 import './style.css'
 
@@ -47,6 +48,7 @@ function App() {
     }).catch(e => setError(e.message))
   }, [])
   if (error) return <div className="empty" role="alert">任务加载失败：{error}<Button href="/">打开最新任务</Button></div>
+  if (params.get('view') === 'reports') return initial ? <Reports taskId={initial.id}/> : <div className="empty">正在载入报告工作台…</div>
   return initial ? <Workbench initial={initial}/> : <div className="empty">正在载入任务…</div>
 }
 
@@ -303,6 +305,7 @@ function Workbench({ initial }: {initial: Task}) {
         {task.catalog.tendencies && ' · 业务倾向'}
         {!!Object.keys(task.catalog.projectRules ?? {}).length && ` · 项目规则 ${Object.keys(task.catalog.projectRules ?? {}).length} 条`}
       </span>
+      <Button type="text" icon={<FileText size={16}/>} onClick={() => { location.href = `?view=reports&task=${task.id}` }}>报告工作台</Button>
       <Button type="text" icon={<BookOpen size={16}/>} onClick={() => setDialog('terms')}>标准与规则</Button>
     </header>
     <div className="task">

@@ -176,6 +176,36 @@ def test_report_review_adjustment_validates_standard_path(client):
     assert valid.json()["conclusion"]["status"] == "已复核"
 
 
+def test_report_metadata_update_recomputes_and_invalidates_review(client):
+    report = create_report(client, [field(2, "DEMO_STATION", "STNM")])
+    url = f"/api/reports/{report['id']}/reviews"
+    reviewed = client.post(
+        url,
+        json={"version": 0, "decision": "确认", "reason": "确认", "reviewer": "示例"},
+    )
+    assert reviewed.status_code == 200
+    changed = client.put(
+        f"/api/reports/{report['id']}/metadata",
+        json={
+            "version": 1,
+            "metadata": metadata(
+                context=[{"kind": "关联部门", "value": "多个业务部门", "source": "调整场景"}]
+            ),
+        },
+    )
+    assert changed.status_code == 200, changed.text
+    body = changed.json()
+    assert body["conclusion"]["grade"] == 4
+    assert body["conclusion"]["status"] == "待复核"
+    assert body["version"] == 2
+    assert any("字段结果已更新" in gap for gap in body["conclusion"]["gaps"])
+    stale = client.put(
+        f"/api/reports/{report['id']}/metadata",
+        json={"version": 1, "metadata": metadata()},
+    )
+    assert stale.status_code == 409
+
+
 def test_report_export_contains_summary_and_fields(client):
     report = create_report(client, [field(2, "DEMO_STATION", "STNM")])
     response = client.get(f"/api/reports/{report['id']}/export")
