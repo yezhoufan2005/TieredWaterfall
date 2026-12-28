@@ -7,6 +7,7 @@
 import hashlib
 import json
 from collections import Counter
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
@@ -29,6 +30,7 @@ from .domain import (
     revise,
     term_key,
 )
+from .report_assist import ReportCallRecord, ReportSuggestion
 from .reporting import (
     Report,
     ReportMetadata,
@@ -128,6 +130,8 @@ class Store:
                 "reports",
                 "report_rules",
                 "report_documents",
+                "report_suggestions",
+                "report_model_calls",
             ],
         )
         self.catalogs, self.tasks, self.records, self.settings_table, self.runs, self.calls = (
@@ -138,6 +142,8 @@ class Store:
         self.reports = metadata.tables["reports"]
         self.report_rule_table = metadata.tables["report_rules"]
         self.report_document_table = metadata.tables["report_documents"]
+        self.report_suggestion_table = metadata.tables["report_suggestions"]
+        self.report_call_table = metadata.tables["report_model_calls"]
         # 上次进程退出时仍在运行的批次无法继续，标记为中断，可从界面重新发起
         with self.engine.begin() as conn:
             for run_id, payload in conn.execute(
@@ -708,6 +714,57 @@ class Store:
                 )
             )
 
+    def save_report_suggestion(self, report_id: int, suggestion: ReportSuggestion) -> None:
+        value = suggestion.model_dump(mode="json")
+        with self.engine.begin() as conn:
+            conn.execute(
+                insert(self.report_suggestion_table)
+                .values(report_id=report_id, payload=value)
+                .on_conflict_do_update(index_elements=["report_id"], set_={"payload": value})
+            )
+
+    def report_suggestion(self, report_id: int) -> ReportSuggestion | None:
+        with self.engine.connect() as conn:
+            payload = conn.scalar(
+                select(self.report_suggestion_table.c.payload).where(
+                    self.report_suggestion_table.c.report_id == report_id
+                )
+            )
+        return ReportSuggestion.model_validate(payload) if payload else None
+
+    def log_report_call(self, report_id: int, tokens: int, record: dict) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                self.report_call_table.insert().values(
+                    report_id=report_id,
+                    created_at=datetime.now(UTC),
+                    tokens=tokens,
+                    payload=record,
+                )
+            )
+
+    def report_calls(self, report_id: int) -> Sequence[ReportCallRecord]:
+        table = self.report_call_table
+        with self.engine.connect() as conn:
+            rows = conn.execute(
+                select(table.c.id, table.c.created_at, table.c.tokens, table.c.payload)
+                .where(table.c.report_id == report_id)
+                .order_by(table.c.id.desc())
+            ).all()
+        return [
+            ReportCallRecord(
+                reportId=report_id,
+                createdAt=row.created_at.replace(tzinfo=UTC),
+                tokens=row.tokens,
+                model=row.payload.get("model", ""),
+                latencyMs=row.payload.get("latencyMs", 0),
+                system=row.payload.get("system", ""),
+                user=row.payload.get("user", ""),
+                reply=row.payload.get("reply", ""),
+            )
+            for row in rows
+        ]
+
     def log_call(self, run_id: int, task_id: int, source_row: int, tokens: int, record: dict):
         with self.engine.begin() as conn:
             conn.execute(
@@ -721,14 +778,34 @@ class Store:
                 )
             )
 
-    def usage(self, task_id: int | None = None, since: datetime | None = None) -> int:
+    def usage(
+        self,
+        task_id: int | None = None,
+        since: datetime | None = None,
+        report_id: int | None = None,
+    ) -> int:
+        if report_id is not None:
+            query = select(func.coalesce(func.sum(self.report_call_table.c.tokens), 0))
+            query = query.where(self.report_call_table.c.report_id == report_id)
+            if since is not None:
+                query = query.where(self.report_call_table.c.created_at >= since.astimezone(UTC))
+            with self.engine.connect() as conn:
+                return conn.scalar(query)
         query = select(func.coalesce(func.sum(self.calls.c.tokens), 0))
         if task_id is not None:
             query = query.where(self.calls.c.task_id == task_id)
         if since is not None:
             query = query.where(self.calls.c.created_at >= since.astimezone(UTC))
         with self.engine.connect() as conn:
-            return conn.scalar(query)
+            total = conn.scalar(query)
+            if task_id is not None:
+                return total
+            report_query = select(func.coalesce(func.sum(self.report_call_table.c.tokens), 0))
+            if since is not None:
+                report_query = report_query.where(
+                    self.report_call_table.c.created_at >= since.astimezone(UTC)
+                )
+            return total + conn.scalar(report_query)
 
     def create_run(self, state: dict) -> RunState:
         now = datetime.now(UTC)

@@ -27,6 +27,9 @@ export type ReportMetadataRequest = Schemas['ReportMetadataRequest']
 export type ReportRule = Schemas['ReportRule']
 export type ReportRuleRequest = Schemas['ReportRuleRequest']
 export type ReportRuleDisableRequest = Schemas['ReportRuleDisableRequest']
+export type ReportModelState = Schemas['ReportModelState']
+export type ReportCallRecord = Schemas['ReportCallRecord']
+export type ReportAdoptRequest = Schemas['ReportAdoptRequest']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -172,6 +175,30 @@ export async function uploadReportDocument(report_id: number, file: File): Promi
       form.append('file', file)
       return form
     },
+  }))
+}
+
+export async function getReportModel(report_id: number): Promise<ReportModelState> {
+  return unwrap(await api.GET('/api/reports/{report_id}/model', { params: { path: { report_id } } }))
+}
+
+export async function runReportModel(report_id: number): Promise<ReportModelState> {
+  return unwrap(await api.POST('/api/reports/{report_id}/model', { params: { path: { report_id } } }))
+}
+
+export async function reportModelOutbound(report_id: number): Promise<Record<string, string>> {
+  return unwrap(await api.GET('/api/reports/{report_id}/model/outbound', { params: { path: { report_id } } }))
+}
+
+export async function reportModelCalls(report_id: number): Promise<ReportCallRecord[]> {
+  return unwrap(await api.GET('/api/reports/{report_id}/model/calls', { params: { path: { report_id } } }))
+}
+
+export async function adoptReportCandidate(
+  report_id: number, body: ReportAdoptRequest,
+): Promise<Report> {
+  return unwrap(await api.POST('/api/reports/{report_id}/model/adopt', {
+    params: { path: { report_id } }, body,
   }))
 }
 

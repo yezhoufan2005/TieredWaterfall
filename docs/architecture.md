@@ -107,6 +107,8 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | `reports` | 报告任务：名称、元数据、关联字段任务、规则快照、复核历史与版本号 | 0005 |
 | `report_rules` | 人工批准的报告级项目规则，按演示/真实隔离，停用不删除 | 0006 |
 | `report_documents` | 报告原文解析结果：文件名、格式、状态、章节、表格与来源位置；不保存原文件 | 0007 |
+| `report_suggestions` | 报告级模型建议：基于版本、指纹、候选、外发模式、token 与错误 | 0008 |
+| `report_model_calls` | 报告级模型调用记录：发送内容、原始返回、模型、耗时和 token | 0008 |
 
 目录快照在任务创建时冻结，之后重建目录只影响新任务。模型建议与行的复核次数和术语绑定，行变更后旧建议失效。导入文件不落盘，导出在内存生成。
 
@@ -125,6 +127,7 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
 | 报告级项目规则 | `GET /api/report-rules`、`POST /api/report-rules`、`POST /api/report-rules/{id}/disable` |
 | 报告文档 | `POST /api/reports/{id}/documents`（PDF、DOCX、HTML、JSON、CSV、XLSX） |
+| 报告模型辅助 | `GET/POST /api/reports/{id}/model`、`GET /api/reports/{id}/model/outbound`、`GET /api/reports/{id}/model/calls`、`POST /api/reports/{id}/model/adopt` |
 
 `GET /` 在设置静态目录时提供前端构建产物，非 `/api` 路径回落静态资源。
 

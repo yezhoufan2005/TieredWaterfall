@@ -236,3 +236,7 @@ section strong { font-weight: 500; }
 .document-table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
 .document-table th, .document-table td { border: 1px solid #e4eaee; padding: 4px 6px; text-align: left; white-space: nowrap; }
 .document-table th { background: #eef4f6; }
+.candidate-entry { border-bottom: 1px solid #eef2f4; }
+.candidate-entry:last-child { border-bottom: 0; }
+.adopt-panel { margin-top: 8px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfd; }
+.adopt-panel label { display: block; margin-bottom: 5px; font-size: 13px; color: var(--muted); }
