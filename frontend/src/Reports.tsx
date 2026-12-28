@@ -292,7 +292,9 @@ function ReportAssistDialog({ report, busy, close, adopt }: {
   const [running, setRunning] = useState(false)
   const [saving, setSaving] = useState(false)
   const [sent, setSent] = useState<Record<string, string> | string>()
+  const [sentOpen, setSentOpen] = useState(false)
   const [calls, setCalls] = useState<ReportCallRecord[] | string>()
+  const [callsOpen, setCallsOpen] = useState(false)
   const [adoptIndex, setAdoptIndex] = useState<number>()
   const [reason, setReason] = useState('')
   const [adopting, setAdopting] = useState(false)
@@ -309,6 +311,46 @@ function ReportAssistDialog({ report, busy, close, adopt }: {
     return () => { cancelled = true }
   }, [report.id, report.version])
 
+  // 外发预览依赖当前外发模式和报告版本，展开或版本变化时重新读取
+  useEffect(() => {
+    if (!sentOpen) return
+    let cancelled = false
+    reportModelOutbound(report.id).then(next => {
+      if (!cancelled) setSent(next)
+    }).catch(e => {
+      if (!cancelled) setSent(e instanceof Error ? e.message : '外发预览加载失败')
+    })
+    return () => { cancelled = true }
+  }, [report.id, report.version, sentOpen])
+
+  // 生成或重新抽取后，已展开的调用记录需要重新读取
+  useEffect(() => {
+    if (!callsOpen) return
+    let cancelled = false
+    reportModelCalls(report.id).then(next => {
+      if (!cancelled) setCalls(next)
+    }).catch(e => {
+      if (!cancelled) setCalls(e instanceof Error ? e.message : '调用记录加载失败')
+    })
+    return () => { cancelled = true }
+  }, [report.id, report.version, callsOpen])
+
+  async function loadSent() {
+    try {
+      setSent(await reportModelOutbound(report.id))
+    } catch (e) {
+      setSent(e instanceof Error ? e.message : '外发预览加载失败')
+    }
+  }
+
+  async function loadCalls() {
+    try {
+      setCalls(await reportModelCalls(report.id))
+    } catch (e) {
+      setCalls(e instanceof Error ? e.message : '调用记录加载失败')
+    }
+  }
+
   const suggestion = model?.suggestion
   const valid = !!model?.valid && !!suggestion && !suggestion.error
   const dirty = !!settings && !!model && JSON.stringify(settings) !== JSON.stringify(model.settings)
@@ -322,7 +364,8 @@ function ReportAssistDialog({ report, busy, close, adopt }: {
       const next = await runReportModel(report.id)
       setModel(next)
       setSettings(next.settings)
-      setCalls(undefined)
+      if (callsOpen) void loadCalls()
+      else setCalls(undefined)
     } catch (e) {
       setError(e instanceof Error ? e.message : '模型调用失败')
     } finally {
@@ -339,7 +382,8 @@ function ReportAssistDialog({ report, busy, close, adopt }: {
       setSettings(saved)
       const next = await getReportModel(report.id)
       setModel(next)
-      setSent(undefined)
+      if (sentOpen) void loadSent()
+      else setSent(undefined)
     } catch (e) {
       setError(e instanceof Error ? e.message : '保存失败')
     } finally {
@@ -424,20 +468,14 @@ function ReportAssistDialog({ report, busy, close, adopt }: {
       <Button disabled={!dirty} loading={saving} onClick={() => void save()}>保存设置</Button>
     </div>
 
-    <details className="evidence" onToggle={e => {
-      if (!(e.target as HTMLDetailsElement).open || sent) return
-      reportModelOutbound(report.id).then(setSent).catch(error => setSent(error.message))
-    }}>
+    <details className="evidence" onToggle={e => setSentOpen((e.target as HTMLDetailsElement).open)}>
       <summary>按当前外发模式将发送的报告证据</summary>
       {typeof sent === 'string' ? <p className="notice">{sent}</p> : sent
         ? Object.entries(sent).map(([key, text]) => <p key={key}><b>[{key}]</b> {text}</p>)
         : <p className="muted">正在载入…</p>}
     </details>
 
-    <details className="evidence" onToggle={e => {
-      if (!(e.target as HTMLDetailsElement).open || calls) return
-      reportModelCalls(report.id).then(setCalls).catch(error => setCalls(error.message))
-    }}>
+    <details className="evidence" onToggle={e => setCallsOpen((e.target as HTMLDetailsElement).open)}>
       <summary>回看已存报告调用记录</summary>
       {typeof calls === 'string' ? <p className="notice">{calls}</p> : !calls ? <p className="muted">正在载入…</p>
         : !calls.length ? <p className="muted">没有该报告的模型调用记录</p>
@@ -624,12 +662,12 @@ export function Reports({ taskId }: { taskId: number }) {
           </section>
           <section>
             <h4><FileText size={16}/>报告原文与结构</h4>
-            <p className="source">支持 PDF、DOCX、HTML、JSON、CSV、XLSX；不保存原文件，解析结果保留页码、章节、表格与行号</p>
+            <p className="source">支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片；不保存原文件，解析结果保留页码、章节、表格与行号；扫描件和图片未配置 OCR 时标为需人工补录</p>
             <div className="report-actions">
               <Button size="small" icon={<FileText size={14}/>} loading={uploading}
                 onClick={() => fileInput.current?.click()}>上传原文/清单</Button>
               <input ref={fileInput} type="file" aria-label="上传报告文件" hidden
-                accept=".pdf,.docx,.html,.htm,.json,.csv,.xlsx"
+                accept=".pdf,.docx,.html,.htm,.json,.csv,.xlsx,.png,.jpg,.jpeg"
                 onChange={e => { void uploadDocument(e.target.files?.[0]); e.target.value = '' }}/>
             </div>
             {(selected.documents ?? []).length === 0 ? <p className="muted">尚未上传报告原文或结构化清单</p> :

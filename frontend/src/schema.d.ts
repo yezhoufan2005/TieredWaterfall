@@ -1193,7 +1193,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "pdf" | "docx" | "html" | "json" | "csv" | "xlsx";
+            kind: "pdf" | "docx" | "html" | "json" | "csv" | "xlsx" | "image";
             /**
              * Status
              * @enum {string}

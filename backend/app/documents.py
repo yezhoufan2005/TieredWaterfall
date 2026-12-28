@@ -1,19 +1,20 @@
-"""报告原文与结构解析：PDF、DOCX、HTML 和结构化清单
+"""报告原文与结构解析：PDF、DOCX、HTML、图像和结构化清单
 
 解析结果保留页码、章节标题、段落地标或行号，供报告工作台定位证据。
 不保存上传原文件，只在内存中解析并把结构化结果交给存储层。
-扫描件没有文本层时返回“需人工补录”，不静默丢弃。
-本模块不依赖 HTTP、存储或模型接口
+扫描件和图片在没有可用 OCR 引擎时返回“需人工补录”，不静默丢弃。
+OCR 引擎通过可选回调接入，本模块不依赖具体 OCR 库或模型接口
 """
 
 import csv
 import json
 import re
+from collections.abc import Callable
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from io import BytesIO, StringIO
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
@@ -22,7 +23,10 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .domain import CELL_TEXT
 
-DocumentKind = Literal["pdf", "docx", "html", "json", "csv", "xlsx"]
+if TYPE_CHECKING:
+    from .reporting import Evidence
+
+DocumentKind = Literal["pdf", "docx", "html", "json", "csv", "xlsx", "image"]
 DocumentStatus = Literal["已解析", "部分解析", "需人工补录", "解析失败"]
 DocumentText = Annotated[str, StringConstraints(max_length=8000, pattern=CELL_TEXT)]
 
@@ -43,7 +47,22 @@ SUFFIX_KIND = {
     ".json": "json",
     ".csv": "csv",
     ".xlsx": "xlsx",
+    ".png": "image",
+    ".jpg": "image",
+    ".jpeg": "image",
 }
+
+
+class OcrPage(BaseModel):
+    """单页或单张图片的 OCR 结果。引擎名称和问题随结果保留，供人工核对"""
+
+    text: str = ""
+    engine: str = ""
+    issues: list[str] = Field(default_factory=list)
+
+
+# 可选 OCR 回调：参数为文件名、文件内容和页码（图片为 None），返回识别文本
+OcrEngine = Callable[[str, bytes, int | None], OcrPage]
 
 
 class DocumentSection(BaseModel):
@@ -191,7 +210,25 @@ def _add_table(
     )
 
 
-def _parse_pdf(filename: str, content: bytes) -> ReportDocument:
+def _add_text_sections(document: ReportDocument, text: str, page: int | None, source: str) -> int:
+    """按标题行把一段文本切分为章节片段，返回写入的字符数"""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    heading, level = "", 0
+    buffer: list[str] = []
+    for line in lines:
+        candidate = _heading_level(line)
+        if candidate:
+            if heading or buffer:
+                _add_section(document, heading, level, page, "\n".join(buffer), source)
+            heading, level, buffer = line, candidate, []
+        else:
+            buffer.append(line)
+    if heading or buffer:
+        _add_section(document, heading, level, page, "\n".join(buffer), source)
+    return len(text)
+
+
+def _parse_pdf(filename: str, content: bytes, ocr: OcrEngine | None = None) -> ReportDocument:
     import pdfplumber
 
     document = ReportDocument(
@@ -211,6 +248,8 @@ def _parse_pdf(filename: str, content: bytes) -> ReportDocument:
             _add_issue(document, f"仅解析前 {MAX_PDF_PAGES} 页，共 {len(pdf.pages)} 页")
         total_chars = 0
         blank_pages = 0
+        ocr_pages = 0
+        ocr_engines: set[str] = set()
         table_id = 0
         for page_number, page in enumerate(pages, 1):
             try:
@@ -219,37 +258,26 @@ def _parse_pdf(filename: str, content: bytes) -> ReportDocument:
                 _add_issue(document, f"第 {page_number} 页文本提取失败：{exc}")
                 text = ""
             text = _sanitize(text).strip()
+            source = f"第 {page_number} 页"
+            if not text and ocr is not None:
+                try:
+                    result = ocr(filename, content, page_number)
+                except Exception as exc:  # noqa: BLE001
+                    _add_issue(document, f"第 {page_number} 页 OCR 失败：{exc}")
+                else:
+                    for issue in result.issues:
+                        _add_issue(document, f"第 {page_number} 页：{issue}")
+                    text = _sanitize(result.text).strip()
+                    if text:
+                        engine = result.engine or "本地 OCR"
+                        ocr_pages += 1
+                        ocr_engines.add(engine)
+                        source = f"第 {page_number} 页（OCR · {engine}）"
+                        _add_issue(document, f"第 {page_number} 页使用 OCR（{engine}），请人工核对")
             if not text:
                 blank_pages += 1
                 continue
-            total_chars += len(text)
-            lines = [line.strip() for line in text.splitlines() if line.strip()]
-            heading, level = "", 0
-            buffer: list[str] = []
-            for line in lines:
-                candidate = _heading_level(line)
-                if candidate:
-                    if heading or buffer:
-                        _add_section(
-                            document,
-                            heading,
-                            level,
-                            page_number,
-                            "\n".join(buffer),
-                            f"第 {page_number} 页",
-                        )
-                    heading, level, buffer = line, candidate, []
-                else:
-                    buffer.append(line)
-            if heading or buffer:
-                _add_section(
-                    document,
-                    heading,
-                    level,
-                    page_number,
-                    "\n".join(buffer),
-                    f"第 {page_number} 页",
-                )
+            total_chars += _add_text_sections(document, text, page_number, source)
             if len(document.tables) < MAX_TABLES:
                 try:
                     tables = page.extract_tables()
@@ -266,6 +294,9 @@ def _parse_pdf(filename: str, content: bytes) -> ReportDocument:
                         rows,
                         f"第 {page_number} 页表格",
                     )
+        if ocr_pages:
+            document.method = f"pdfplumber 文本层与表格 + OCR（{'、'.join(sorted(ocr_engines))}）"
+            document.status = "部分解析"
         if total_chars == 0:
             document.status = "需人工补录"
             _add_issue(document, "PDF 未检测到文本层，需 OCR 或人工补录")
@@ -607,18 +638,48 @@ def _parse_xlsx(filename: str, content: bytes) -> ReportDocument:
     return document
 
 
-def parse_document(filename: str, content: bytes) -> ReportDocument:
-    """按扩展名解析报告文件。格式不支持时抛出 ValueError，解析失败写入文档状态"""
+def _parse_image(filename: str, content: bytes, ocr: OcrEngine | None = None) -> ReportDocument:
+    document = ReportDocument(
+        filename=filename, kind="image", status="需人工补录", method="图像原件"
+    )
+    document.pages = 1
+    if ocr is None:
+        document.issues.append("图片未配置 OCR 引擎，需 OCR 或人工补录")
+        return document
+    try:
+        result = ocr(filename, content, None)
+    except Exception as exc:  # noqa: BLE001
+        document.issues.append(f"图片 OCR 失败：{exc}")
+        return document
+    engine = result.engine or "本地 OCR"
+    for issue in result.issues:
+        _add_issue(document, issue)
+    text = _sanitize(result.text).strip()
+    document.method = f"OCR（{engine}）"
+    if not text:
+        document.issues.append("OCR 未识别到文本，需人工补录")
+        return document
+    document.status = "部分解析"
+    _add_issue(document, f"图片使用 OCR（{engine}），请人工核对")
+    _add_text_sections(document, text, 1, f"图片第 1 页（OCR · {engine}）")
+    return document
+
+
+def parse_document(filename: str, content: bytes, ocr: OcrEngine | None = None) -> ReportDocument:
+    """按扩展名解析报告文件。格式不支持时抛出 ValueError，解析失败写入文档状态
+
+    OCR 引擎为可选回调，仅用于图片和扫描 PDF 无文本层页面；未提供时保留“需人工补录”
+    """
     name = Path(filename or "未命名").name[:256]
     suffix = Path(name).suffix.lower()
     kind = SUFFIX_KIND.get(suffix)
     if kind is None:
-        raise ValueError("仅支持 PDF、DOCX、HTML、JSON、CSV 和 XLSX")
+        raise ValueError("仅支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片")
     if len(content) > MAX_DOCUMENT_BYTES:
         raise ValueError("文件超过 200 MB")
     try:
         if kind == "pdf":
-            document = _parse_pdf(name, content)
+            document = _parse_pdf(name, content, ocr)
         elif kind == "docx":
             document = _parse_docx(name, content)
         elif kind == "html":
@@ -627,6 +688,8 @@ def parse_document(filename: str, content: bytes) -> ReportDocument:
             document = _parse_json(name, content)
         elif kind == "csv":
             document = _parse_csv(name, content)
+        elif kind == "image":
+            document = _parse_image(name, content, ocr)
         else:
             document = _parse_xlsx(name, content)
     except Exception as exc:  # noqa: BLE001
@@ -641,7 +704,7 @@ def parse_document(filename: str, content: bytes) -> ReportDocument:
     return document
 
 
-def document_evidence(document: ReportDocument) -> list[dict]:
+def document_evidence(document: ReportDocument) -> list["Evidence"]:
     """把文档结构转成证据摘要，保留页码、章节或表格定位"""
     from .reporting import Evidence
 

@@ -9,7 +9,7 @@
 ```mermaid
 flowchart LR
   subgraph 浏览器
-    UI[React 工作台<br/>导入预览 · 字段清单 · 详情 · 复核 · 模型面板 · 标准检索 · 演示引导]
+    UI[React 工作台<br/>导入预览 · 字段清单 · 详情 · 复核 · 模型面板 · 标准检索 · 演示引导 · 报告工作台]
   end
   subgraph 后端[FastAPI 后端]
     API[api.py<br/>HTTP 接口与请求校验]
@@ -18,10 +18,13 @@ flowchart LR
     STORE[store.py<br/>SQLite · 目录快照 · 乐观并发]
     RUN[runner.py<br/>后台批量 · 预算 · 取消]
     ASSIST[assist.py<br/>证据组装 · 模型建议与审查]
+    REP[reporting.py<br/>报告级聚合 · 场景规则 · 证据链 · 导出模型]
+    DOC[documents.py<br/>报告原文与结构化清单解析]
+    RASSIST[report_assist.py<br/>报告证据组装 · 候选抽取与校验]
     LLM[llm.py<br/>OpenAI 兼容客户端]
     WB[workbooks.py<br/>Excel/CSV 解析与导出]
   end
-  DB[(SQLite<br/>任务 · 记录 · 快照<br/>设置 · 运行 · 调用 · 规则)]
+  DB[(SQLite<br/>任务 · 记录 · 快照<br/>设置 · 运行 · 调用 · 规则<br/>报告 · 报告原文 · 报告建议)]
   CATFILE[本地目录文件<br/>.local/catalog.json]
   MODELSVC[模型服务<br/>DeepSeek-V4.1-Flash]
 
@@ -31,12 +34,20 @@ flowchart LR
   API --> RUN
   API --> WB
   API --> CAT
+  API --> REP
+  API --> DOC
+  API --> RASSIST
   STORE --> DOM
   STORE --> CAT
+  STORE --> REP
+  STORE --> DOC
   STORE --> DB
   RUN --> ASSIST
   ASSIST --> DOM
   ASSIST --> LLM
+  RASSIST --> ASSIST
+  RASSIST --> REP
+  REP --> DOC
   LLM --> MODELSVC
   API -.启动时读取.-> CATFILE
 ```
@@ -45,7 +56,7 @@ flowchart LR
 - 后端：FastAPI、Pydantic 2、SQLAlchemy 2、Alembic、openpyxl/xlrd 处理工作簿。
 - 存储：SQLite 默认 `.local/tasks.sqlite3`，容器内挂载 `/data` 卷。
 - 离线边界：领域逻辑不依赖 HTTP、存储或模型 SDK；文件、存储和模型通过窄接口接入。
-- 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段或上下文变化后原报告复核失效。报告创建时冻结报告级项目规则快照，之后新增或停用规则不影响已建报告
+- 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段或上下文变化后原报告复核失效。报告创建时冻结报告级项目规则快照，之后新增或停用规则不影响已建报告。报告原文解析位于 [documents.py](../backend/app/documents.py)，解析结果保留页码、章节、表格和来源位置，不保存原文件；报告模型辅助位于 [report_assist.py](../backend/app/report_assist.py)，只从已解析内容抽取候选并校验引用，人工采纳后才写入元数据并由规则重新推导
 
 ## 两阶段判定与状态
 
@@ -126,7 +137,7 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | 导出 | `GET /api/tasks/{id}/export` |
 | 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
 | 报告级项目规则 | `GET /api/report-rules`、`POST /api/report-rules`、`POST /api/report-rules/{id}/disable` |
-| 报告文档 | `POST /api/reports/{id}/documents`（PDF、DOCX、HTML、JSON、CSV、XLSX） |
+| 报告文档 | `POST /api/reports/{id}/documents`（PDF、DOCX、HTML、JSON、CSV、XLSX、PNG/JPG；OCR 为可选回调） |
 | 报告模型辅助 | `GET/POST /api/reports/{id}/model`、`GET /api/reports/{id}/model/outbound`、`GET /api/reports/{id}/model/calls`、`POST /api/reports/{id}/model/adopt` |
 
 `GET /` 在设置静态目录时提供前端构建产物，非 `/api` 路径回落静态资源。

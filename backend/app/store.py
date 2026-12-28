@@ -403,7 +403,9 @@ class Store:
             current = apply_review(auto, history, fingerprint)
             review = make_review(request, current, fingerprint)
             updated_history = [*history, review]
+            # 保留创建时冻结的规则快照和规则版本，复核只追加历史
             updated_payload = {
+                **row.payload,
                 "metadata": metadata.model_dump(mode="json"),
                 "history": [item.model_dump(mode="json") for item in updated_history],
             }
@@ -445,7 +447,7 @@ class Store:
             conn.execute(
                 self.reports.update()
                 .where(self.reports.c.id == report_id)
-                .values(version=row.version + 1)
+                .values(version=self.reports.c.version + 1)
             )
         return self.get_report(report_id)  # type: ignore[return-value]
 
