@@ -13,6 +13,7 @@ from pathlib import Path
 
 from backend.app.documents import SUFFIX_KIND, parse_document
 from backend.app.domain import Candidate, RecordRow
+from backend.app.report_templates import REPORT_TEMPLATES, find_template, template_hints
 from backend.app.reporting import (
     ReportDocument,
     ReportMetadata,
@@ -560,6 +561,70 @@ def evaluate_manual_file(path: Path) -> dict:
     return evaluate_manual(json.loads(path.read_text(encoding="utf-8")))
 
 
+def evaluate_templates() -> dict:
+    """检查报告类型模板匹配与缺失项提示：只作核对清单，不改变报告结论"""
+    results = []
+    for template in REPORT_TEMPLATES:
+        report_type = template.reportTypes[0]
+        matched = find_template(None, report_type)
+        metadata = meta(reportType=report_type)
+        without_docs = template_hints(template, metadata, [])
+        document = ReportDocument(
+            id=1,
+            filename="synthetic.json",
+            kind="json",
+            status="已解析",
+            method="合成基准",
+            sections=[
+                {
+                    "id": f"s{index}",
+                    "heading": item.label,
+                    "level": 1,
+                    "page": index + 1,
+                    "text": "",
+                }
+                for index, item in enumerate(template.expectedSections)
+            ],
+            tables=[
+                {
+                    "id": f"t{index}",
+                    "caption": item.label,
+                    "page": index + 1,
+                    "headers": [],
+                    "rows": [],
+                }
+                for index, item in enumerate(template.expectedTables)
+            ],
+        )
+        with_docs = template_hints(template, metadata, [document])
+        conclusion = conclude(metadata, [], task_id=1)
+        results.append(
+            {
+                "id": template.id,
+                "name": template.name,
+                "version": template.version,
+                "matched": bool(matched and matched.id == template.id),
+                "hintsWithoutDocuments": len(without_docs),
+                "hintsWithDocuments": len(with_docs),
+                "conclusionStatus": conclusion.status,
+                "checks": {
+                    "template": bool(matched and matched.id == template.id),
+                    "hintsReduceWithDocuments": len(with_docs) < len(without_docs),
+                    "noAutoConclude": conclusion.grade is None and conclusion.status == "待复核",
+                },
+            }
+        )
+    total = len(results)
+    return {
+        "templates": total,
+        "metrics": {
+            "all": {"hit": sum(all(item["checks"].values()) for item in results), "total": total},
+            "matched": {"hit": sum(item["matched"] for item in results), "total": total},
+        },
+        "results": results,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--materials", type=Path, default=Path("materials/reports"))
@@ -574,6 +639,7 @@ def main() -> None:
     report = {
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "benchmark": evaluate_benchmark(),
+        "templates": evaluate_templates(),
         "manual": manual,
         "public": {"available": False} if args.skip_public else public_structure(args.materials),
     }
@@ -591,6 +657,7 @@ def main() -> None:
             {
                 "benchmark": report["benchmark"]["metrics"],
                 "ablations": report["benchmark"]["ablations"],
+                "templates": report["templates"]["metrics"],
                 "manual": report["manual"].get("summary", {}),
                 "public": report["public"].get("summary", {}),
             },

@@ -1,5 +1,6 @@
 """报告级最小闭环：就高基线、组合放大、待复核、场景冲突、复核与导出"""
 
+import json
 from io import BytesIO
 
 import pytest
@@ -393,3 +394,78 @@ def test_report_conflicting_project_rules_require_review(client):
     assert report["conclusion"]["status"] == "待复核"
     assert any("效果冲突" in gap for gap in report["conclusion"]["gaps"])
     assert any(item["ruleId"] == "R6" for item in report["conclusion"]["adjustments"])
+
+
+def test_report_template_snapshot_hints_and_no_auto_fill(client):
+    templates = client.get("/api/report-templates").json()
+    assert {item["id"] for item in templates} >= {
+        "annual-water-resources",
+        "hydrology-annual",
+        "flood-bulletin",
+        "engineering-report",
+    }
+    response = client.post(
+        "/api/reports",
+        json={
+            "name": "模板报告",
+            "metadata": metadata(
+                reportType="汛情简报",
+                issuer="",
+                region="",
+            ),
+            "fields": [field(2, "DEMO_STATION", "STNM")],
+            "templateId": "flood-bulletin",
+            "demo": True,
+        },
+    )
+    assert response.status_code == 201, response.text
+    report = response.json()
+    assert report["template"]["id"] == "flood-bulletin"
+    assert report["template"]["version"] == "tpl-flood-v1"
+    # 模板缺失项只作提示，不进入报告结论缺口，也不改变级别
+    assert report["conclusion"]["grade"] == 3
+    assert report["conclusion"]["status"] == "已匹配"
+    assert report["conclusion"]["gaps"] == []
+    codes = {hint["code"] for hint in report["templateHints"]}
+    assert {"metadata:issuer", "metadata:region", "context:事件场景"} <= codes
+    assert any(hint["kind"] == "章节" for hint in report["templateHints"])
+
+    # 补充文档和元数据后提示减少，但仍不自动补齐事件场景
+    uploaded = client.post(
+        f"/api/reports/{report['id']}/documents",
+        files={
+            "file": (
+                "manifest.json",
+                json.dumps(
+                    {
+                        "sections": [
+                            {"heading": "雨情", "page": 1, "text": "降雨情况"},
+                            {"heading": "水情", "page": 2, "text": "水位情况"},
+                        ]
+                    },
+                    ensure_ascii=False,
+                ).encode(),
+                "application/json",
+            )
+        },
+    )
+    assert uploaded.status_code == 201, uploaded.text
+    hints = uploaded.json()["templateHints"]
+    assert not any(hint["kind"] == "章节" for hint in hints)
+    assert any(hint["code"] == "context:事件场景" for hint in hints)
+    assert uploaded.json()["conclusion"]["status"] == "已匹配"
+
+    # 按报告类型自动匹配模板；不存在的显式模板被拒绝
+    auto = create_report(client, [field(2, "DEMO_STATION", "STNM")], reportType="水文年报")
+    assert auto["template"]["id"] == "hydrology-annual"
+    bad = client.post(
+        "/api/reports",
+        json={
+            "name": "未知模板",
+            "metadata": metadata(),
+            "fields": [field(2, "DEMO_STATION", "STNM")],
+            "templateId": "not-exists",
+            "demo": True,
+        },
+    )
+    assert bad.status_code == 422

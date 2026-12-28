@@ -31,6 +31,7 @@ from .domain import (
     term_key,
 )
 from .report_assist import ReportCallRecord, ReportSuggestion
+from .report_templates import find_template, template_hints
 from .reporting import (
     Report,
     ReportMetadata,
@@ -40,6 +41,7 @@ from .reporting import (
     ReportRuleDisableRequest,
     ReportRuleRequest,
     ReportSummary,
+    ReportTemplate,
     apply_review,
     conclude,
     make_review,
@@ -215,12 +217,20 @@ class Store:
             return Task(**task, rows=rows, suggestions=suggestions)
 
     def create_report(
-        self, name: str, metadata: ReportMetadata, task_id: int, demo: bool
+        self,
+        name: str,
+        metadata: ReportMetadata,
+        task_id: int,
+        demo: bool,
+        template_id: str | None = None,
     ) -> Report:
-        """创建报告任务。冻结当前生效的报告级项目规则，结论实时推导"""
+        """创建报告任务。冻结当前生效的报告级项目规则和报告类型模板，结论实时推导"""
         task = self.get(task_id)
         if task is None:
             raise LookupError("字段任务不存在")
+        template = find_template(template_id, metadata.reportType)
+        if template_id is not None and template is None:
+            raise ValueError("报告类型模板不存在")
         rules, revision = self.active_report_rules(demo)
         now = datetime.now(UTC)
         payload = {
@@ -228,6 +238,7 @@ class Store:
             "history": [],
             "rulesVersion": f"report-v1+r{revision}",
             "rules": [rule.model_dump(mode="json") for rule in rules],
+            "template": template.model_dump(mode="json") if template else None,
         }
         with self.engine.begin() as conn:
             report_id = conn.execute(
@@ -260,6 +271,9 @@ class Store:
         auto = conclude(metadata, task.rows, task.id, rules, documents)
         fingerprint = report_fingerprint(metadata, task.rows, documents)
         conclusion = apply_review(auto, history, fingerprint)
+        raw_template = row.payload.get("template")
+        template = ReportTemplate.model_validate(raw_template) if raw_template else None
+        hints = template_hints(template, metadata, documents) if template else []
         return Report(
             id=row.id,
             name=row.name,
@@ -274,6 +288,8 @@ class Store:
             conclusion=conclusion,
             history=history,
             documents=documents,
+            template=template,
+            templateHints=hints,
         )
 
     def get_report(self, report_id: int) -> Report | None:

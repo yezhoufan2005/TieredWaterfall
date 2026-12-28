@@ -190,6 +190,53 @@ class ReportReview(BaseModel):
     fieldFingerprint: str
 
 
+MetadataField = Literal[
+    "title",
+    "reportType",
+    "issuer",
+    "issuedAt",
+    "region",
+    "period",
+    "purpose",
+    "sharingScope",
+    "releaseForm",
+    "description",
+]
+HintKind = Literal["元数据", "上下文", "章节", "表格"]
+
+
+class TemplateItem(BaseModel):
+    """模板中的结构检查项，关键词任一命中即视为已出现"""
+
+    model_config = ConfigDict(extra="forbid")
+    label: str
+    keywords: list[str] = Field(min_length=1)
+
+
+class ReportTemplate(BaseModel):
+    """报告类型模板快照。保留版本和检查项，供已有报告按创建时的口径提示缺失项"""
+
+    model_config = ConfigDict(extra="forbid")
+    id: str
+    version: str
+    name: str
+    reportTypes: list[str] = Field(min_length=1)
+    description: str = ""
+    requiredFields: list[MetadataField] = Field(default_factory=list)
+    requiredContext: list[ContextKind] = Field(default_factory=list)
+    expectedSections: list[TemplateItem] = Field(default_factory=list)
+    expectedTables: list[TemplateItem] = Field(default_factory=list)
+
+
+class TemplateHint(BaseModel):
+    """模板缺失项提示，只作人工核对清单，不进入报告结论缺口或级别判定"""
+
+    code: str
+    kind: HintKind
+    label: str
+    message: str
+
+
 class Report(BaseModel):
     id: int
     name: str
@@ -204,6 +251,8 @@ class Report(BaseModel):
     conclusion: ReportConclusion
     history: list[ReportReview] = Field(default_factory=list)
     documents: list[ReportDocument] = Field(default_factory=list)
+    template: ReportTemplate | None = None
+    templateHints: list[TemplateHint] = Field(default_factory=list)
 
 
 class ReportSummary(BaseModel):

@@ -3,10 +3,10 @@ import { Button, Input, InputNumber, Modal, Segmented, Select, Switch, message }
 import { ArrowLeft, Bot, CheckCheck, Download, FileText, History, PencilLine, Plus, RefreshCw, Send, ShieldCheck, Trash2 } from 'lucide-react'
 import {
   adoptReportCandidate, createReport, createReportRule, disableReportRule, getReport, getReportModel,
-  listReportRules, listReports, listTasks, reportModelCalls, reportModelOutbound, reviewReport,
+  listReportRules, listReports, listReportTemplates, listTasks, reportModelCalls, reportModelOutbound, reviewReport,
   runReportModel, saveSettings, updateReportMetadata, uploadReportDocument,
   type ModelSettings, type Report, type ReportCallRecord, type ReportMetadata, type ReportModelState,
-  type ReportRule, type ReportSummary, type TaskSummary,
+  type ReportRule, type ReportSummary, type ReportTemplate, type TaskSummary,
 } from './api'
 
 type ContextItem = NonNullable<ReportMetadata['context']>[number]
@@ -116,20 +116,29 @@ function CreateReportDialog({ taskId, close, busy, save }: {
   taskId: number
   close: () => void
   busy: boolean
-  save: (name: string, taskId: number, metadata: ReportMetadata) => void
+  save: (name: string, taskId: number, metadata: ReportMetadata, templateId?: string) => void
 }) {
   const [name, setName] = useState('示例报告')
   const [selectedTask, setSelectedTask] = useState(taskId)
   const [tasks, setTasks] = useState<TaskSummary[]>([])
+  const [templates, setTemplates] = useState<ReportTemplate[]>([])
+  const [templateId, setTemplateId] = useState<string>()
   const [meta, setMeta] = useState<ReportMetadata>(emptyMeta)
-  useEffect(() => { listTasks().then(setTasks).catch(() => setTasks([])) }, [])
+  useEffect(() => {
+    listTasks().then(setTasks).catch(() => setTasks([]))
+    listReportTemplates().then(items => setTemplates(items)).catch(() => setTemplates([]))
+  }, [])
   return <Modal open title="新建报告任务" width={720} confirmLoading={busy} onCancel={close} cancelText="取消"
     okText="创建报告" okButtonProps={{disabled: !meta.title.trim() || !name.trim() || !selectedTask}}
-    onOk={() => save(name.trim(), selectedTask, {...meta, title: meta.title.trim()})}>
+    onOk={() => save(name.trim(), selectedTask, {...meta, title: meta.title.trim()}, templateId)}>
     <label>任务名称<Input value={name} onChange={e => setName(e.target.value)} maxLength={256}/></label>
     <label>关联字段任务<Select value={selectedTask} onChange={setSelectedTask} style={{width: '100%'}}
       options={tasks.map(task => ({ value: task.id, label: `#${task.id} ${task.name} · ${task.rows} 个字段${task.statuses ? ` · ${Object.entries(task.statuses).map(([k, v]) => `${k} ${v}`).join('，')}` : ''}` }))}/></label>
+    <label>报告类型模板<Select value={templateId} allowClear placeholder="按报告类型自动匹配或不指定"
+      onChange={value => setTemplateId(value)} style={{width: '100%'}}
+      options={templates.map(item => ({ value: item.id, label: `${item.name} · ${item.version}` }))}/></label>
     <MetadataForm value={meta} onChange={setMeta}/>
+    <p className="muted">模板只提供元数据、章节和表格缺失项提示，不替代规则、不自动补齐；模板版本随报告保存</p>
     <p className="muted">报告结论由关联字段任务的结果实时推导，不重复判定字段</p>
   </Modal>
 }
@@ -603,6 +612,7 @@ export function Reports({ taskId }: { taskId: number }) {
             <span className="status" data-status={conclusion.status}>{conclusion.status}</span></div>
           <dl>
             <dt>报告类型</dt><dd>{selected.metadata.reportType || '未填写'}</dd>
+            <dt>类型模板</dt><dd>{selected.template ? `${selected.template.name} · ${selected.template.version}` : '未指定'}</dd>
             <dt>编制单位</dt><dd>{selected.metadata.issuer || '未填写'}</dd>
             <dt>区域/时间</dt><dd>{selected.metadata.region || '–'} · {selected.metadata.period || '–'}</dd>
             <dt>共享/发布</dt><dd>{selected.metadata.sharingScope} · {selected.metadata.releaseForm}</dd>
@@ -703,6 +713,17 @@ export function Reports({ taskId }: { taskId: number }) {
               </div>)}
           </section>
           <section>
+            <h4><FileText size={16}/>模板检查</h4>
+            {!selected.template ? <p className="muted">未指定报告类型模板</p> : <>
+              <p className="source">模板 {selected.template.name} · {selected.template.version}，仅作人工核对清单，不改变报告结论</p>
+              {(selected.templateHints ?? []).length === 0 ? <p className="muted">模板检查项均已满足</p> :
+                (selected.templateHints ?? []).map(hint => <div className="entry" key={hint.code}>
+                  <strong>{hint.kind} · {hint.label}</strong>
+                  <p>{hint.message}</p>
+                </div>)}
+            </>}
+          </section>
+          <section>
             <h4><History size={16}/>复核记录</h4>
             {(selected.history ?? []).length === 0 ? <p className="muted">尚未人工复核</p> :
               (selected.history ?? []).map((item, index) => <div className="entry" key={index}>
@@ -714,8 +735,8 @@ export function Reports({ taskId }: { taskId: number }) {
       </aside> : <aside className="details empty">请选择或新建报告</aside>}
     </main>
     {dialog === 'create' && <CreateReportDialog taskId={taskId} busy={busy} close={() => setDialog(undefined)}
-      save={(name, selectedTask, meta) => submit(async () => {
-        const created = await createReport({ name, taskId: selectedTask, metadata: meta, demo: false, tendencies: false })
+      save={(name, selectedTask, meta, templateId) => submit(async () => {
+        const created = await createReport({ name, taskId: selectedTask, metadata: meta, templateId, demo: false, tendencies: false })
         await refreshList(created.id)
         setSelected(created)
       })}/>}

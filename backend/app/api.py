@@ -49,6 +49,7 @@ from .report_assist import (
     report_evidence,
     suggest_report,
 )
+from .report_templates import REPORT_TEMPLATES
 from .reporting import (
     Report,
     ReportMetadata,
@@ -58,6 +59,7 @@ from .reporting import (
     ReportRuleDisableRequest,
     ReportRuleRequest,
     ReportSummary,
+    ReportTemplate,
     report_fingerprint,
 )
 from .runner import Runner, budget_left, current, start_of_day
@@ -89,6 +91,7 @@ class ReportRequest(BaseModel):
     metadata: ReportMetadata
     fields: list[Metadata] | None = Field(default=None, min_length=1, max_length=MAX_ROWS)
     taskId: int | None = Field(default=None, gt=0)
+    templateId: str | None = Field(default=None, max_length=64)
     demo: bool = Field(default=False, strict=True)
     tendencies: bool = Field(default=False, strict=True)
 
@@ -288,10 +291,16 @@ def create_app(
             task_id = task.id
         try:
             return app.state.store.create_report(
-                request.name, request.metadata, task_id, request.demo
+                request.name, request.metadata, task_id, request.demo, request.templateId
             )
         except LookupError as exc:
             raise HTTPException(404, "字段任务不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/report-templates")
+    def list_report_templates() -> list[ReportTemplate]:
+        return list(REPORT_TEMPLATES)
 
     @app.get("/api/reports")
     def list_reports(limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[ReportSummary]:

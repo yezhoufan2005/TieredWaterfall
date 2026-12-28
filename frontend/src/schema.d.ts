@@ -125,6 +125,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/report-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Report Templates */
+        get: operations["list_report_templates_api_report_templates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/{report_id}": {
         parameters: {
             query?: never;
@@ -1066,6 +1083,9 @@ export interface components {
             history?: components["schemas"]["ReportReview"][];
             /** Documents */
             documents?: components["schemas"]["ReportDocument"][];
+            template?: components["schemas"]["ReportTemplate"] | null;
+            /** Templatehints */
+            templateHints?: components["schemas"]["TemplateHint"][];
         };
         /** ReportAdoptRequest */
         ReportAdoptRequest: {
@@ -1331,6 +1351,8 @@ export interface components {
             fields?: components["schemas"]["Metadata"][] | null;
             /** Taskid */
             taskId?: number | null;
+            /** Templateid */
+            templateId?: string | null;
             /**
              * Demo
              * @default false
@@ -1572,6 +1594,33 @@ export interface components {
             path: string;
             /** Createdat */
             createdAt?: string | null;
+        };
+        /**
+         * ReportTemplate
+         * @description 报告类型模板快照。保留版本和检查项，供已有报告按创建时的口径提示缺失项
+         */
+        ReportTemplate: {
+            /** Id */
+            id: string;
+            /** Version */
+            version: string;
+            /** Name */
+            name: string;
+            /** Reporttypes */
+            reportTypes: string[];
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Requiredfields */
+            requiredFields?: ("title" | "reportType" | "issuer" | "issuedAt" | "region" | "period" | "purpose" | "sharingScope" | "releaseForm" | "description")[];
+            /** Requiredcontext */
+            requiredContext?: ("关联部门" | "精度" | "规模" | "深度" | "覆盖度" | "重要性" | "事件场景" | "脱敏" | "其他")[];
+            /** Expectedsections */
+            expectedSections?: components["schemas"]["TemplateItem"][];
+            /** Expectedtables */
+            expectedTables?: components["schemas"]["TemplateItem"][];
         };
         /** Review */
         Review: {
@@ -1823,6 +1872,33 @@ export interface components {
             statuses: {
                 [key: string]: number;
             };
+        };
+        /**
+         * TemplateHint
+         * @description 模板缺失项提示，只作人工核对清单，不进入报告结论缺口或级别判定
+         */
+        TemplateHint: {
+            /** Code */
+            code: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "元数据" | "上下文" | "章节" | "表格";
+            /** Label */
+            label: string;
+            /** Message */
+            message: string;
+        };
+        /**
+         * TemplateItem
+         * @description 模板中的结构检查项，关键词任一命中即视为已出现
+         */
+        TemplateItem: {
+            /** Label */
+            label: string;
+            /** Keywords */
+            keywords: string[];
         };
         /**
          * Tendencies
@@ -2159,6 +2235,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_report_templates_api_report_templates_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportTemplate"][];
                 };
             };
         };

@@ -12,6 +12,7 @@ from backend.app.reporting import report_fingerprint
 from scripts.evaluate_reports import (
     evaluate_benchmark,
     evaluate_manual,
+    evaluate_templates,
     public_structure,
 )
 from scripts.sync_report_subset import build_subset
@@ -352,3 +353,14 @@ def test_sync_report_subset_exports_reviews_without_body():
             assert item["model"]["validCandidates"] == 1
             assert item["model"]["attributableCandidates"] == 1
             assert item["model"]["adoptedCandidates"] == 1
+
+
+def test_template_benchmark_matches_types_and_reduces_hints():
+    report = evaluate_templates()
+    assert report["templates"] == 4
+    assert report["metrics"]["matched"] == {"hit": 4, "total": 4}
+    assert report["metrics"]["all"] == {"hit": 4, "total": 4}
+    for item in report["results"]:
+        assert item["matched"] is True
+        assert item["hintsWithDocuments"] < item["hintsWithoutDocuments"]
+        assert item["conclusionStatus"] == "待复核"
