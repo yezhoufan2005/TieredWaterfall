@@ -85,10 +85,7 @@ def review_note(row: RecordRow) -> str | None:
     return f"{last.reason}（采纳模型建议 · {last.adopted}）" if last.adopted else last.reason
 
 
-def export_excel(rows: list[RecordRow], version: str) -> bytes:
-    book = Workbook()
-    sheet = book.active
-    sheet.title = "字段核对结果"
+def _fill_field_sheet(sheet, rows: list[RecordRow], version: str) -> None:
     sheet.freeze_panes = "B2"
     sheet.append(
         [
@@ -135,6 +132,10 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
                 "\n".join(f"{c.path} · {c.grade} 级 · {c.source}" for c in row.candidates),
             ]
         )
+    _format_sheet(sheet)
+
+
+def _format_sheet(sheet) -> None:
     for column in sheet.columns:
         # 以等号开头的元数据也必须作为文本导出
         for cell in column:
@@ -144,6 +145,87 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
             52, max(14, max(len(str(c.value or "")) for c in column) * 2 + 2)
         )
     sheet.auto_filter.ref = sheet.dimensions
+
+
+def export_excel(rows: list[RecordRow], version: str) -> bytes:
+    book = Workbook()
+    _fill_field_sheet(book.active, rows, version)
+    book.active.title = "字段核对结果"
+    output = BytesIO()
+    book.save(output)
+    return output.getvalue()
+
+
+def export_report_excel(report, rows: list[RecordRow]) -> bytes:
+    """导出报告级结论、调整依据和字段级证据，供人工复核与归档"""
+    book = Workbook()
+    summary = book.active
+    summary.title = "报告结论"
+    summary.append(["报告名称", report.name])
+    summary.append(["报告标题", report.metadata.title])
+    summary.append(["报告类型", report.metadata.reportType or None])
+    summary.append(["编制单位", report.metadata.issuer or None])
+    summary.append(["发布日期", report.metadata.issuedAt or None])
+    summary.append(["区域", report.metadata.region or None])
+    summary.append(["时间范围", report.metadata.period or None])
+    summary.append(["用途", report.metadata.purpose or None])
+    summary.append(["共享范围", report.metadata.sharingScope])
+    summary.append(["发布形式", report.metadata.releaseForm])
+    summary.append(["字段任务", report.taskId])
+    summary.append(["目录版本", report.catalogVersion])
+    summary.append([])
+    summary.append(["报告分类路径", report.conclusion.path or None])
+    summary.append(["报告级别", report.conclusion.grade])
+    summary.append(["数据分级", report.conclusion.gradeLevel or None])
+    summary.append(["基线路径", report.conclusion.baselinePath or None])
+    summary.append(["基线级别", report.conclusion.baselineGrade])
+    summary.append(["基线分级", report.conclusion.baselineLevel or None])
+    summary.append(["状态", report.conclusion.status])
+    summary.append(["多分类路径", "是" if report.conclusion.mixed else "否"])
+    summary.append([])
+    summary.append(["分类路径清单"])
+    for path in report.conclusion.paths:
+        summary.append([path])
+    summary.append([])
+    summary.append(["调整规则", "效果", "原级别", "新级别", "原因", "标准依据"])
+    for item in report.conclusion.adjustments:
+        summary.append(
+            [
+                f"{item.ruleId} {item.title}",
+                item.effect,
+                item.fromGrade,
+                item.toGrade,
+                item.reason,
+                item.standard,
+            ]
+        )
+    summary.append([])
+    summary.append(["证据类型", "引用", "标签", "详情", "来源", "级别"])
+    for item in report.conclusion.evidence:
+        summary.append(
+            [item.kind, item.ref, item.label, item.detail, item.source or None, item.grade]
+        )
+    summary.append([])
+    summary.append(["待确认缺口"])
+    for gap in report.conclusion.gaps:
+        summary.append([gap])
+    summary.append([])
+    summary.append(["复核历史", "决定", "路径", "级别", "依据", "复核人", "时间"])
+    for item in report.history:
+        summary.append(
+            [
+                "",
+                item.decision,
+                item.path or None,
+                item.grade,
+                item.reason,
+                item.reviewer,
+                item.time.isoformat(),
+            ]
+        )
+    _format_sheet(summary)
+    fields = book.create_sheet("字段依据")
+    _fill_field_sheet(fields, rows, report.catalogVersion)
     output = BytesIO()
     book.save(output)
     return output.getvalue()
