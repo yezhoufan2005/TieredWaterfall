@@ -134,7 +134,7 @@ def test_report_review_and_field_change_invalidates_review(client):
     assert changed.status_code == 200, changed.text
     stale = client.get(f"/api/reports/{report['id']}").json()
     assert stale["conclusion"]["status"] == "待复核"
-    assert any("字段结果已更新" in gap for gap in stale["conclusion"]["gaps"])
+    assert any("报告字段或上下文已更新" in gap for gap in stale["conclusion"]["gaps"])
     # 旧版本号提交仍被拒绝
     assert (
         client.post(
@@ -198,7 +198,7 @@ def test_report_metadata_update_recomputes_and_invalidates_review(client):
     assert body["conclusion"]["grade"] == 4
     assert body["conclusion"]["status"] == "待复核"
     assert body["version"] == 2
-    assert any("字段结果已更新" in gap for gap in body["conclusion"]["gaps"])
+    assert any("报告字段或上下文已更新" in gap for gap in body["conclusion"]["gaps"])
     stale = client.put(
         f"/api/reports/{report['id']}/metadata",
         json={"version": 1, "metadata": metadata()},
@@ -217,3 +217,122 @@ def test_report_export_contains_summary_and_fields(client):
     assert "报告分类路径" in values and "证据类型" in values
     fields = book["字段依据"]
     assert fields["A2"].value == 2
+
+
+def test_report_scene_profile_and_field_association_amplify(client):
+    scene = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        sceneProfile={"precision": {"value": "高精度坐标", "source": "报告说明 1.2"}},
+    )
+    conclusion = scene["conclusion"]
+    assert conclusion["grade"] == 4
+    assert any(item["ruleId"] == "R2" for item in conclusion["adjustments"])
+    assert any(
+        item["kind"] == "上下文" and item["ref"] == "scene:0" and item["detail"] == "高精度坐标"
+        for item in conclusion["evidence"]
+    )
+
+    linked = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM"), field(3, "DEMO_RAIN", "DRP")],
+        associations=[
+            {
+                "kind": "跨表关联",
+                "rowIds": [2, 3],
+                "description": "测站与时段降水按站码关联",
+                "source": "表 1-2 说明",
+            }
+        ],
+    )
+    linked_conclusion = linked["conclusion"]
+    assert linked_conclusion["grade"] == 4
+    assert any(item["ruleId"] == "R2" for item in linked_conclusion["adjustments"])
+    assert any(
+        item["ref"] == "association:0" and "跨表关联" in item["label"]
+        for item in linked_conclusion["evidence"]
+    )
+
+
+def test_report_association_gaps_enter_review(client):
+    missing = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        associations=[{"kind": "跨表关联", "rowIds": [2, 99], "description": "引用缺失"}],
+    )
+    assert missing["conclusion"]["status"] == "待复核"
+    assert any("引用的字段不存在" in gap for gap in missing["conclusion"]["gaps"])
+
+    conflict = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM"), field(3, "DEMO_STATION", "STNM")],
+        associations=[{"kind": "跨表关联", "rowIds": [2, 3], "description": "同表误标跨表"}],
+    )
+    assert conflict["conclusion"]["status"] == "待复核"
+    assert any("同一张表" in gap for gap in conflict["conclusion"]["gaps"])
+
+
+def test_report_project_rule_snapshot_isolation(client):
+    created = client.post(
+        "/api/report-rules",
+        json={
+            "name": "多部门共享提级",
+            "factor": "其他",
+            "match": "跨业务共享",
+            "effect": "提级",
+            "reason": "跨业务共享场景提级",
+            "standard": "SL/T 864—2026 第 6.4 节 a)",
+            "approver": "示例审批人",
+            "origin": "合成报告评审",
+            "demo": True,
+        },
+    )
+    assert created.status_code == 201, created.text
+    rule = created.json()
+    assert client.get("/api/report-rules", params={"demo": False}).json() == []
+    context = [{"kind": "其他", "value": "跨业务共享", "source": "报告说明"}]
+    first = create_report(client, [field(2, "DEMO_STATION", "STNM")], context=context)
+    assert first["conclusion"]["grade"] == 4
+    assert any(item["ruleId"] == f"RP-{rule['id']}" for item in first["conclusion"]["adjustments"])
+    assert first["rulesVersion"] == "report-v1+r1"
+    assert first["rules"][0]["id"] == rule["id"]
+
+    disabled = client.post(
+        f"/api/report-rules/{rule['id']}/disable",
+        json={"by": "示例管理员", "reason": "场景调整后停用"},
+    )
+    assert disabled.status_code == 200, disabled.text
+    assert disabled.json()["disabledAt"]
+    unchanged = client.get(f"/api/reports/{first['id']}").json()
+    assert unchanged["conclusion"]["grade"] == 4
+    assert unchanged["rulesVersion"] == "report-v1+r1"
+
+    second = create_report(client, [field(2, "DEMO_STATION", "STNM")], context=context)
+    assert second["conclusion"]["grade"] == 3
+    assert second["rules"] == []
+    assert second["rulesVersion"] == "report-v1+r2"
+    listed = client.get("/api/report-rules", params={"demo": True}).json()
+    assert listed[0]["disabledAt"]
+
+
+def test_report_conflicting_project_rules_require_review(client):
+    base = {
+        "factor": "关联部门",
+        "match": "多个业务部门",
+        "reason": "测试冲突",
+        "standard": "SL/T 864—2026 第 7 章",
+        "approver": "示例",
+        "origin": "测试",
+        "demo": True,
+    }
+    for name, effect in [("提级规则", "提级"), ("转复核规则", "转复核")]:
+        response = client.post("/api/report-rules", json={**base, "name": name, "effect": effect})
+        assert response.status_code == 201, response.text
+    report = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        context=[{"kind": "关联部门", "value": "多个业务部门", "source": "报告说明"}],
+    )
+    assert report["conclusion"]["status"] == "待复核"
+    assert any("效果冲突" in gap for gap in report["conclusion"]["gaps"])
+    assert any(item["ruleId"] == "R6" for item in report["conclusion"]["adjustments"])

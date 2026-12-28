@@ -45,7 +45,7 @@ flowchart LR
 - 后端：FastAPI、Pydantic 2、SQLAlchemy 2、Alembic、openpyxl/xlrd 处理工作簿。
 - 存储：SQLite 默认 `.local/tasks.sqlite3`，容器内挂载 `/data` 卷。
 - 离线边界：领域逻辑不依赖 HTTP、存储或模型 SDK；文件、存储和模型通过窄接口接入。
-- 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段变化后原报告复核失效。
+- 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段或上下文变化后原报告复核失效。报告创建时冻结报告级项目规则快照，之后新增或停用规则不影响已建报告
 
 ## 两阶段判定与状态
 
@@ -104,7 +104,8 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | `model_calls` | 每次模型调用的提示、返回、耗时和 token，只留本机 | 0003 |
 | `suggestions` | 按任务和来源行号保存的建议与审查结果 | 0003 |
 | `project_rules` | 人工批准的项目扩展规则，含停用记录，不删除 | 0004 |
-| `reports` | 报告任务：名称、元数据、关联字段任务、复核历史与版本号 | 0005 |
+| `reports` | 报告任务：名称、元数据、关联字段任务、规则快照、复核历史与版本号 | 0005 |
+| `report_rules` | 人工批准的报告级项目规则，按演示/真实隔离，停用不删除 | 0006 |
 
 目录快照在任务创建时冻结，之后重建目录只影响新任务。模型建议与行的复核次数和术语绑定，行变更后旧建议失效。导入文件不落盘，导出在内存生成。
 
@@ -121,6 +122,7 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | 模型建议 | `GET /api/model`、`PUT /api/model/settings`、`GET/POST/DELETE /api/tasks/{id}/model`、`GET /api/tasks/{id}/model/usage`、`POST /api/tasks/{id}/rows/{row}/adopt`、`POST /api/tasks/{id}/adopt`、`GET /api/tasks/{id}/rows/{row}/calls`、`GET /api/tasks/{id}/rows/{row}/outbound` |
 | 导出 | `GET /api/tasks/{id}/export` |
 | 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
+| 报告级项目规则 | `GET /api/report-rules`、`POST /api/report-rules`、`POST /api/report-rules/{id}/disable` |
 
 `GET /` 在设置静态目录时提供前端构建产物，非 `/api` 路径回落静态资源。
 

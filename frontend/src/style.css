@@ -221,3 +221,9 @@ section strong { font-weight: 500; }
   .context-row { grid-template-columns: 1fr 1fr; }
   .context-row .ant-btn { justify-self: start; }
 }
+.context-kind { font-size: 13px; color: var(--muted); }
+.context-row.scene-row { grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr); }
+.context-row.association-row { grid-template-columns: 110px 150px minmax(0, 1fr) minmax(0, 1fr) 32px; }
+@media (max-width: 720px) {
+  .context-row.scene-row, .context-row.association-row { grid-template-columns: 1fr 1fr; }
+}
