@@ -14,7 +14,7 @@ from zipfile import BadZipFile
 
 from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from xlrd import XLRDError
 from xlrd.compdoc import CompDocError
 
@@ -36,10 +36,18 @@ from .domain import (
     with_tendencies,
 )
 from .llm import load_config
+from .reporting import Report, ReportMetadata, ReportReviewRequest, ReportSummary
 from .runner import Runner, budget_left, current, start_of_day
 from .store import CallRecord, Conflict, RunState, Store, Task, TaskSummary
 from .suggestions import PROMPT_VERSION, ModelSettings
-from .workbooks import MAX_BYTES, MAX_ROWS, Preview, export_excel, preview_excel
+from .workbooks import (
+    MAX_BYTES,
+    MAX_ROWS,
+    Preview,
+    export_excel,
+    export_report_excel,
+    preview_excel,
+)
 
 
 class TaskRequest(BaseModel):
@@ -48,6 +56,24 @@ class TaskRequest(BaseModel):
     demo: bool = Field(default=False, strict=True)
     # 业务倾向由人工结果推导，带主观性，默认不启用，见 ADR 0008
     tendencies: bool = Field(default=False, strict=True)
+
+
+class ReportRequest(BaseModel):
+    """创建报告任务。可直接给字段清单，或引用已有字段任务"""
+
+    model_config = ConfigDict(extra="forbid")
+    name: Required
+    metadata: ReportMetadata
+    fields: list[Metadata] | None = Field(default=None, min_length=1, max_length=MAX_ROWS)
+    taskId: int | None = Field(default=None, gt=0)
+    demo: bool = Field(default=False, strict=True)
+    tendencies: bool = Field(default=False, strict=True)
+
+    @model_validator(mode="after")
+    def one_source(self) -> "ReportRequest":
+        if (self.fields is None) == (self.taskId is None):
+            raise ValueError("fields 与 taskId 需且只能提供一个")
+        return self
 
 
 class TendencyStatus(BaseModel):
@@ -218,6 +244,76 @@ def create_app(
         if task is None:
             raise HTTPException(404, "任务不存在")
         return task
+
+    @app.post("/api/reports", status_code=201)
+    def create_report(request: ReportRequest) -> Report:
+        if request.fields is not None:
+            task = create_task(
+                TaskRequest(
+                    name=f"{request.name} · 字段",
+                    fields=request.fields,
+                    demo=request.demo,
+                    tendencies=request.tendencies,
+                )
+            )
+            task_id = task.id
+        else:
+            task = app.state.store.get(request.taskId)
+            if task is None:
+                raise HTTPException(404, "字段任务不存在")
+            task_id = task.id
+        try:
+            return app.state.store.create_report(
+                request.name, request.metadata, task_id, request.demo
+            )
+        except LookupError as exc:
+            raise HTTPException(404, "字段任务不存在") from exc
+
+    @app.get("/api/reports")
+    def list_reports(limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[ReportSummary]:
+        return app.state.store.list_reports(limit)
+
+    @app.get("/api/reports/{report_id}")
+    def get_report(report_id: int) -> Report:
+        report = app.state.store.get_report(report_id)
+        if report is None:
+            raise HTTPException(404, "报告不存在")
+        return report
+
+    @app.post("/api/reports/{report_id}/reviews")
+    def review_report(report_id: int, request: ReportReviewRequest) -> Report:
+        report = get_report(report_id)
+        if len(report.history) != request.version:
+            raise HTTPException(409, "报告已更新，请刷新后重新核对")
+        if request.decision == "调整":
+            task = app.state.store.get(report.taskId)
+            if task is None:
+                raise HTTPException(404, "字段任务不存在")
+            limit = allowed_paths(task.catalog).get(request.path)
+            if limit is None:
+                raise HTTPException(422, "分类路径不在当前目录的可选范围内")
+            if request.grade is None or request.grade < limit.minimum:
+                raise HTTPException(422, f"级别低于该路径的最低 {limit.minimum} 级")
+        try:
+            return app.state.store.review_report(report_id, request)
+        except Conflict as exc:
+            raise HTTPException(409, "报告已更新，请刷新后重新核对") from exc
+        except LookupError as exc:
+            raise HTTPException(404, "报告不存在") from exc
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
+
+    @app.get("/api/reports/{report_id}/export", response_class=Response)
+    def export_report(report_id: int) -> Response:
+        report = get_report(report_id)
+        task = app.state.store.get(report.taskId)
+        if task is None:
+            raise HTTPException(404, "字段任务不存在")
+        return Response(
+            export_report_excel(report, task.rows),
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": f'attachment; filename="report-{report.id}.xlsx"'},
+        )
 
     @app.post("/api/tasks/{task_id}/rows/{row_id}/reviews")
     def review(task_id: int, row_id: int, change: ReviewRequest) -> RecordRow:

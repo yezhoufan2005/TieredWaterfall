@@ -28,6 +28,17 @@ from .domain import (
     revise,
     term_key,
 )
+from .reporting import (
+    Report,
+    ReportMetadata,
+    ReportReview,
+    ReportReviewRequest,
+    ReportSummary,
+    apply_review,
+    conclude,
+    field_fingerprint,
+    make_review,
+)
 from .suggestions import ModelSettings, Suggestion
 
 
@@ -104,12 +115,13 @@ class Store:
             command.upgrade(config, "head")
         metadata = MetaData()
         names = ["catalogs", "tasks", "records", "settings", "model_runs", "model_calls"]
-        metadata.reflect(bind=self.engine, only=[*names, "suggestions", "project_rules"])
+        metadata.reflect(bind=self.engine, only=[*names, "suggestions", "project_rules", "reports"])
         self.catalogs, self.tasks, self.records, self.settings_table, self.runs, self.calls = (
             metadata.tables[name] for name in names
         )
         self.suggestion_table = metadata.tables["suggestions"]
         self.rule_table = metadata.tables["project_rules"]
+        self.reports = metadata.tables["reports"]
         # 上次进程退出时仍在运行的批次无法继续，标记为中断，可从界面重新发起
         with self.engine.begin() as conn:
             for run_id, payload in conn.execute(
@@ -179,6 +191,152 @@ class Store:
                 ).all()
             )
             return Task(**task, rows=rows, suggestions=suggestions)
+
+    def create_report(
+        self, name: str, metadata: ReportMetadata, task_id: int, demo: bool
+    ) -> Report:
+        """创建报告任务。字段结果来自已有字段任务，报告结论实时推导"""
+        task = self.get(task_id)
+        if task is None:
+            raise LookupError("字段任务不存在")
+        now = datetime.now(UTC)
+        payload = {"metadata": metadata.model_dump(mode="json"), "history": []}
+        with self.engine.begin() as conn:
+            report_id = conn.execute(
+                self.reports.insert().values(
+                    name=name,
+                    task_id=task_id,
+                    demo=demo,
+                    created_at=now,
+                    version=0,
+                    payload=payload,
+                )
+            ).inserted_primary_key[0]
+        return self.get_report(report_id)  # type: ignore[return-value]
+
+    def _report_from_row(self, row, task: Task) -> Report:
+        metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
+        history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
+        auto = conclude(metadata, task.rows, task.id)
+        conclusion = apply_review(auto, history, field_fingerprint(task.rows))
+        return Report(
+            id=row.id,
+            name=row.name,
+            metadata=metadata,
+            taskId=task.id,
+            catalogVersion=task.catalog.version,
+            demo=bool(row.demo),
+            version=row.version,
+            createdAt=row.created_at.replace(tzinfo=UTC) if row.created_at else datetime.now(UTC),
+            conclusion=conclusion,
+            history=history,
+        )
+
+    def get_report(self, report_id: int) -> Report | None:
+        with self.engine.connect() as conn:
+            row = (
+                conn.execute(
+                    select(
+                        self.reports.c.id,
+                        self.reports.c.name,
+                        self.reports.c.task_id,
+                        self.reports.c.demo,
+                        self.reports.c.created_at,
+                        self.reports.c.version,
+                        self.reports.c.payload,
+                    ).where(self.reports.c.id == report_id)
+                )
+                .mappings()
+                .first()
+            )
+        if not row:
+            return None
+        task = self.get(row.task_id)
+        if task is None:
+            return None
+        return self._report_from_row(row, task)
+
+    def list_reports(self, limit: int) -> list[ReportSummary]:
+        with self.engine.connect() as conn:
+            rows = (
+                conn.execute(
+                    select(
+                        self.reports.c.id,
+                        self.reports.c.name,
+                        self.reports.c.task_id,
+                        self.reports.c.demo,
+                        self.reports.c.created_at,
+                        self.reports.c.version,
+                        self.reports.c.payload,
+                    )
+                    .order_by(self.reports.c.id.desc())
+                    .limit(limit)
+                )
+                .mappings()
+                .all()
+            )
+        summaries = []
+        for row in rows:
+            task = self.get(row.task_id)
+            if task is None:
+                continue
+            report = self._report_from_row(row, task)
+            summaries.append(
+                ReportSummary(
+                    id=report.id,
+                    name=report.name,
+                    reportType=report.metadata.reportType,
+                    taskId=report.taskId,
+                    catalogVersion=report.catalogVersion,
+                    demo=report.demo,
+                    status=report.conclusion.status,
+                    grade=report.conclusion.grade,
+                    gradeLevel=report.conclusion.gradeLevel,
+                    path=report.conclusion.path,
+                    createdAt=report.createdAt,
+                )
+            )
+        return summaries
+
+    def review_report(self, report_id: int, request: ReportReviewRequest) -> Report:
+        with self.engine.begin() as conn:
+            row = (
+                conn.execute(
+                    select(
+                        self.reports.c.task_id,
+                        self.reports.c.version,
+                        self.reports.c.payload,
+                    ).where(self.reports.c.id == report_id)
+                )
+                .mappings()
+                .first()
+            )
+            if not row:
+                raise LookupError
+            if row.version != request.version:
+                raise Conflict
+            task = self.get(row.task_id)
+            if task is None:
+                raise LookupError
+            metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
+            history = [ReportReview.model_validate(item) for item in row.payload.get("history", [])]
+            auto = conclude(metadata, task.rows, task.id)
+            fingerprint = field_fingerprint(task.rows)
+            current = apply_review(auto, history, fingerprint)
+            review = make_review(request, current, fingerprint)
+            updated_history = [*history, review]
+            updated_payload = {
+                "metadata": metadata.model_dump(mode="json"),
+                "history": [item.model_dump(mode="json") for item in updated_history],
+            }
+            result = conn.execute(
+                self.reports.update()
+                .where(self.reports.c.id == report_id, self.reports.c.version == request.version)
+                .values(version=request.version + 1, payload=updated_payload)
+            )
+            if not result.rowcount:
+                raise Conflict
+        return self.get_report(report_id)  # type: ignore[return-value]
 
     def add_rule(self, rule: dict) -> ProjectRule:
         """写入一条人工批准的项目规则。同一术语已有生效规则时拒绝，须先停用旧规则"""

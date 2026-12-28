@@ -107,6 +107,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Reports */
+        get: operations["list_reports_api_reports_get"];
+        put?: never;
+        /** Create Report */
+        post: operations["create_report_api_reports_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Report */
+        get: operations["get_report_api_reports__report_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Review Report */
+        post: operations["review_report_api_reports__report_id__reviews_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export Report */
+        get: operations["export_report_api_reports__report_id__export_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/rows/{row_id}/reviews": {
         parameters: {
             query?: never;
@@ -343,6 +412,28 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Adjustment */
+        Adjustment: {
+            /** Ruleid */
+            ruleId: string;
+            /** Title */
+            title: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "提级" | "降级候选" | "转复核" | "说明";
+            /** Fromgrade */
+            fromGrade?: number | null;
+            /** Tograde */
+            toGrade?: number | null;
+            /** Reason */
+            reason: string;
+            /** Standard */
+            standard: string;
+            /** Evidence */
+            evidence?: components["schemas"]["Evidence"][];
+        };
         /** AdoptRequest */
         AdoptRequest: {
             /** Version */
@@ -487,12 +578,51 @@ export interface components {
                 [key: string]: components["schemas"]["Candidate"];
             };
         };
+        /**
+         * ContextItem
+         * @description 报告上下文项。值由人工或后续解析层提供，必须保留来源，系统不猜测
+         */
+        ContextItem: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "关联部门" | "精度" | "规模" | "深度" | "覆盖度" | "事件场景" | "脱敏" | "其他";
+            /** Value */
+            value: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+        };
         /** DisableRequest */
         DisableRequest: {
             /** By */
             by: string;
             /** Reason */
             reason: string;
+        };
+        /** Evidence */
+        Evidence: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "字段" | "规则" | "标准" | "上下文" | "复核";
+            /** Ref */
+            ref: string;
+            /** Label */
+            label: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+            /** Grade */
+            grade?: number | null;
         };
         /** GradeFactor */
         GradeFactor: {
@@ -688,6 +818,236 @@ export interface components {
              * @enum {string}
              */
             readonly reason: "" | "仅标准参考" | "同名候选" | "多条规则" | "无适用规则";
+        };
+        /** Report */
+        Report: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            metadata: components["schemas"]["ReportMetadata"];
+            /** Taskid */
+            taskId: number;
+            /** Catalogversion */
+            catalogVersion: string;
+            /**
+             * Demo
+             * @default false
+             */
+            demo: boolean;
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            conclusion: components["schemas"]["ReportConclusion"];
+            /** History */
+            history?: components["schemas"]["ReportReview"][];
+        };
+        /** ReportConclusion */
+        ReportConclusion: {
+            /** Path */
+            path: string;
+            /** Paths */
+            paths?: string[];
+            /** Grade */
+            grade?: number | null;
+            /**
+             * Gradelevel
+             * @default
+             */
+            gradeLevel: string;
+            /**
+             * Baselinepath
+             * @default
+             */
+            baselinePath: string;
+            /** Baselinegrade */
+            baselineGrade?: number | null;
+            /**
+             * Baselinelevel
+             * @default
+             */
+            baselineLevel: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "已匹配" | "待复核" | "已复核";
+            /**
+             * Mixed
+             * @default false
+             */
+            mixed: boolean;
+            /** Adjustments */
+            adjustments?: components["schemas"]["Adjustment"][];
+            /** Evidence */
+            evidence?: components["schemas"]["Evidence"][];
+            /** Gaps */
+            gaps?: string[];
+        };
+        /** ReportMetadata */
+        ReportMetadata: {
+            /** Title */
+            title: string;
+            /**
+             * Reporttype
+             * @default
+             */
+            reportType: string;
+            /**
+             * Issuer
+             * @default
+             */
+            issuer: string;
+            /**
+             * Issuedat
+             * @default
+             */
+            issuedAt: string;
+            /**
+             * Region
+             * @default
+             */
+            region: string;
+            /**
+             * Period
+             * @default
+             */
+            period: string;
+            /**
+             * Purpose
+             * @default
+             */
+            purpose: string;
+            /**
+             * Sharingscope
+             * @default 内部使用
+             * @enum {string}
+             */
+            sharingScope: "内部使用" | "跨部门共享" | "公开服务" | "其他";
+            /**
+             * Releaseform
+             * @default 汇总统计
+             * @enum {string}
+             */
+            releaseForm: "原始明细" | "汇总统计" | "脱敏结果" | "其他";
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Context */
+            context?: components["schemas"]["ContextItem"][];
+        };
+        /**
+         * ReportRequest
+         * @description 创建报告任务。可直接给字段清单，或引用已有字段任务
+         */
+        ReportRequest: {
+            /** Name */
+            name: string;
+            metadata: components["schemas"]["ReportMetadata"];
+            /** Fields */
+            fields?: components["schemas"]["Metadata"][] | null;
+            /** Taskid */
+            taskId?: number | null;
+            /**
+             * Demo
+             * @default false
+             */
+            demo: boolean;
+            /**
+             * Tendencies
+             * @default false
+             */
+            tendencies: boolean;
+        };
+        /** ReportReview */
+        ReportReview: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "确认" | "调整" | "转复核";
+            /** Path */
+            path: string;
+            /** Grade */
+            grade?: number | null;
+            /** Reason */
+            reason: string;
+            /** Reviewer */
+            reviewer: string;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            /** Fieldfingerprint */
+            fieldFingerprint: string;
+        };
+        /** ReportReviewRequest */
+        ReportReviewRequest: {
+            /** Version */
+            version: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "确认" | "调整" | "转复核";
+            /**
+             * Path
+             * @default
+             */
+            path: string;
+            /** Grade */
+            grade?: number | null;
+            /** Reason */
+            reason: string;
+            /** Reviewer */
+            reviewer: string;
+        };
+        /** ReportSummary */
+        ReportSummary: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /**
+             * Reporttype
+             * @default
+             */
+            reportType: string;
+            /** Taskid */
+            taskId: number;
+            /** Catalogversion */
+            catalogVersion: string;
+            /**
+             * Demo
+             * @default false
+             */
+            demo: boolean;
+            /** Status */
+            status: string;
+            /** Grade */
+            grade?: number | null;
+            /**
+             * Gradelevel
+             * @default
+             */
+            gradeLevel: string;
+            /**
+             * Path
+             * @default
+             */
+            path: string;
+            /** Createdat */
+            createdAt?: string | null;
         };
         /** Review */
         Review: {
@@ -1176,6 +1536,165 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Task"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_reports_api_reports_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_report_api_reports_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_report_api_reports__report_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_report_api_reports__report_id__reviews_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_report_api_reports__report_id__export_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
