@@ -481,7 +481,12 @@ def create_app(
         if request.candidateIndex >= len(suggestion.candidates):
             raise HTTPException(404, "候选不存在")
         candidate = suggestion.candidates[request.candidateIndex]
-        metadata = adopt_candidate(report.metadata, candidate, suggestion, request.reason.strip())
+        try:
+            metadata = adopt_candidate(
+                report.metadata, candidate, suggestion, request.reason.strip()
+            )
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
         try:
             return app.state.store.update_report_metadata(report_id, request.version, metadata)
         except Conflict as exc:

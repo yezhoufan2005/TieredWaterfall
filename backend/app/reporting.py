@@ -362,6 +362,11 @@ def conclude(
         gaps.append(f"存在 {len(pending)} 个待确认或待复核字段")
     if not confirmed:
         gaps.append("没有已确认分类分级的字段")
+        evidence = [_field_evidence(r, task_id) for r in rows[:20]]
+        for document in documents:
+            evidence.extend(document_evidence(document))
+            if document.status in {"解析失败", "需人工补录"}:
+                gaps.append(f"文档“{document.filename}”{document.status}，需核对或补录")
         return ReportConclusion(
             path="",
             paths=[],
@@ -371,7 +376,7 @@ def conclude(
             baselineGrade=None,
             baselineLevel="",
             status="待复核",
-            evidence=[_field_evidence(r, task_id) for r in rows[:20]],
+            evidence=evidence,
             gaps=gaps,
         )
 
@@ -407,6 +412,10 @@ def conclude(
             association_invalid = True
             continue
         rows_ref = [row for row in refs if row is not None]
+        if len(set(association.rowIds)) != len(association.rowIds):
+            gaps.append(f"字段关联 #{index + 1} 引用了重复字段")
+            association_invalid = True
+            continue
         if len(rows_ref) < 2:
             gaps.append(f"字段关联 #{index + 1} 需至少引用两个字段")
             association_invalid = True

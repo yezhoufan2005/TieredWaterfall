@@ -230,6 +230,38 @@ def export_report_excel(report, rows: list[RecordRow]) -> bytes:
             ]
         )
     summary.append([])
+    summary.append(["上下文项", "取值", "来源"])
+    for item in report.metadata.context:
+        summary.append([item.kind, item.value, item.source or None])
+    summary.append([])
+    summary.append(["报告规则快照", "命中要素", "命中文本", "效果", "原因", "标准依据", "审批人"])
+    for rule in report.rules:
+        summary.append(
+            [
+                f"#{rule.id} {rule.name}",
+                rule.factor,
+                rule.match,
+                rule.effect,
+                rule.reason,
+                rule.standard or None,
+                rule.approver,
+            ]
+        )
+    summary.append([])
+    summary.append(["报告文档", "格式", "状态", "页数", "章节数", "表格数", "解析问题"])
+    for document in report.documents:
+        summary.append(
+            [
+                document.filename,
+                document.kind.upper(),
+                document.status,
+                document.pages or None,
+                len(document.sections),
+                len(document.tables),
+                "；".join(document.issues) or None,
+            ]
+        )
+    summary.append([])
     summary.append(["待确认缺口"])
     for gap in report.conclusion.gaps:
         summary.append([gap])

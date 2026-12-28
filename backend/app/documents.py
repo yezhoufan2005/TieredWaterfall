@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from html.parser import HTMLParser
 from io import BytesIO, StringIO
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
@@ -21,6 +21,9 @@ from openpyxl import load_workbook
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from .domain import CELL_TEXT
+
+if TYPE_CHECKING:
+    from .reporting import Evidence
 
 DocumentKind = Literal["pdf", "docx", "html", "json", "csv", "xlsx"]
 DocumentStatus = Literal["已解析", "部分解析", "需人工补录", "解析失败"]
@@ -641,7 +644,7 @@ def parse_document(filename: str, content: bytes) -> ReportDocument:
     return document
 
 
-def document_evidence(document: ReportDocument) -> list[dict]:
+def document_evidence(document: ReportDocument) -> list["Evidence"]:
     """把文档结构转成证据摘要，保留页码、章节或表格定位"""
     from .reporting import Evidence
 

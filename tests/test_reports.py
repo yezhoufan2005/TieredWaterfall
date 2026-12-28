@@ -207,7 +207,11 @@ def test_report_metadata_update_recomputes_and_invalidates_review(client):
 
 
 def test_report_export_contains_summary_and_fields(client):
-    report = create_report(client, [field(2, "DEMO_STATION", "STNM")])
+    report = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        context=[{"kind": "关联部门", "value": "多个业务部门", "source": "报告说明"}],
+    )
     response = client.get(f"/api/reports/{report['id']}/export")
     assert response.status_code == 200
     book = load_workbook(BytesIO(response.content))
@@ -215,6 +219,9 @@ def test_report_export_contains_summary_and_fields(client):
     summary = book["报告结论"]
     values = [cell.value for cell in summary["A"]]
     assert "报告分类路径" in values and "证据类型" in values
+    assert "上下文项" in values and "报告规则快照" in values and "报告文档" in values
+    rows = list(summary.iter_rows(values_only=True))
+    assert any(row[:3] == ("关联部门", "多个业务部门", "报告说明") for row in rows)
     fields = book["字段依据"]
     assert fields["A2"].value == 2
 
@@ -271,6 +278,15 @@ def test_report_association_gaps_enter_review(client):
     assert conflict["conclusion"]["status"] == "待复核"
     assert any("同一张表" in gap for gap in conflict["conclusion"]["gaps"])
 
+    duplicate = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        associations=[{"kind": "跨表关联", "rowIds": [2, 2], "description": "重复引用同一字段"}],
+    )
+    assert duplicate["conclusion"]["status"] == "待复核"
+    assert any("引用了重复字段" in gap for gap in duplicate["conclusion"]["gaps"])
+    assert not any(item["ruleId"] == "R2" for item in duplicate["conclusion"]["adjustments"])
+
 
 def test_report_project_rule_snapshot_isolation(client):
     created = client.post(
@@ -313,6 +329,47 @@ def test_report_project_rule_snapshot_isolation(client):
     assert second["rulesVersion"] == "report-v1+r2"
     listed = client.get("/api/report-rules", params={"demo": True}).json()
     assert listed[0]["disabledAt"]
+
+
+def test_report_review_keeps_frozen_rules_snapshot(client):
+    created = client.post(
+        "/api/report-rules",
+        json={
+            "name": "跨业务共享提级",
+            "factor": "其他",
+            "match": "跨业务共享",
+            "effect": "提级",
+            "reason": "跨业务共享场景提级",
+            "standard": "SL/T 864—2026 第 6.4 节 a)",
+            "approver": "示例审批人",
+            "origin": "合成报告评审",
+            "demo": True,
+        },
+    )
+    assert created.status_code == 201, created.text
+    rule = created.json()
+    report = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        context=[{"kind": "其他", "value": "跨业务共享", "source": "报告说明"}],
+    )
+    assert report["conclusion"]["grade"] == 4
+    reviewed = client.post(
+        f"/api/reports/{report['id']}/reviews",
+        json={
+            "version": report["version"],
+            "decision": "确认",
+            "reason": "确认规则快照继续生效",
+            "reviewer": "示例复核人",
+        },
+    )
+    assert reviewed.status_code == 200, reviewed.text
+    body = reviewed.json()
+    assert body["rulesVersion"] == "report-v1+r1"
+    assert [item["id"] for item in body["rules"]] == [rule["id"]]
+    assert body["conclusion"]["grade"] == 4
+    assert any(item["ruleId"] == f"RP-{rule['id']}" for item in body["conclusion"]["adjustments"])
+    assert body["conclusion"]["status"] == "已复核"
 
 
 def test_report_conflicting_project_rules_require_review(client):

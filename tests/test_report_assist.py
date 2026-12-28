@@ -1,6 +1,7 @@
 """报告级模型辅助：假客户端和合成报告，验证引用校验、严格外发、预算与人工采纳"""
 
 import json
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -8,10 +9,14 @@ from fastapi.testclient import TestClient
 from backend.app.api import create_app
 from backend.app.llm import ModelConfig, Reply, ServiceError
 from backend.app.report_assist import (
+    ReportCandidate,
     ReportExtraction,
+    ReportSuggestion,
+    adopt_candidate,
     check_extraction,
     clean_extraction,
 )
+from backend.app.reporting import ReportMetadata
 from backend.app.runner import Runner
 
 MANIFEST = {
@@ -235,6 +240,30 @@ def test_candidate_citation_validation_and_retry(client):
         ).status_code
         == 409
     )
+
+
+def test_adopt_rejects_metadata_limits_without_truncating():
+    suggestion = ReportSuggestion(
+        basisVersion=0,
+        fingerprint="f",
+        model="fake-model",
+        disclosure="宽松",
+        time=datetime.now(UTC),
+    )
+    context = [
+        {"kind": "其他", "value": f"上下文 {index}", "source": "合成"} for index in range(100)
+    ]
+    full = ReportMetadata.model_validate(metadata(context=context))
+    candidate = ReportCandidate(kind="其他", value="新增上下文", reason="测试", evidence_ids=["D1"])
+    with pytest.raises(ValueError, match="100 项上限"):
+        adopt_candidate(full, candidate, suggestion, "核对原文")
+
+    long_region = ReportMetadata.model_validate(metadata(region="区域" * 1000))
+    region_candidate = ReportCandidate(
+        kind="区域", value="新增区域", reason="测试", evidence_ids=["D1"]
+    )
+    with pytest.raises(ValueError, match="长度上限"):
+        adopt_candidate(long_region, region_candidate, suggestion, "核对原文")
 
 
 def test_candidate_check_and_dedup():

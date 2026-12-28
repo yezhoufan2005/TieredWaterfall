@@ -318,15 +318,14 @@ def adopt_candidate(
     meta = metadata.model_copy(deep=True)
     kind = candidate.kind
     value = candidate.value
-    if kind == "区域":
-        meta.region = (
-            value if not meta.region or value in meta.region else f"{meta.region}；{value}"
-        )
-        return meta
-    if kind == "时间":
-        meta.period = (
-            value if not meta.period or value in meta.period else f"{meta.period}；{value}"
-        )
+    if kind in {"区域", "时间"}:
+        field = "region" if kind == "区域" else "period"
+        current = getattr(meta, field)
+        merged = value if not current or value in current else f"{current}；{value}"
+        # 合并后不能超过报告元数据字段上限，否则下一次读取会校验失败
+        if len(merged) > 2000:
+            raise ValueError(f"报告{kind}字段已达长度上限，无法合并候选")
+        setattr(meta, field, merged)
         return meta
     scene_key = {
         "精度": "precision",
@@ -347,5 +346,7 @@ def adopt_candidate(
     )
     context_value = value if context_kind == kind else f"{kind}：{value}"
     if not any(item.kind == context_kind and item.value == context_value for item in meta.context):
+        if len(meta.context) >= 100:
+            raise ValueError("报告上下文已达 100 项上限，无法继续采纳候选")
         meta.context.append(ContextItem(kind=context_kind, value=context_value, source=source))
     return meta
