@@ -16,19 +16,21 @@
 
 ## 开发与测试
 
-使用 Python 3.13、uv、Node.js 24 和 pnpm 11.15.1。以下两个终端均从仓库根目录启动：
+使用 Python 3.13、uv、Node.js 24 和 pnpm 11.15.1。
+
+### 本地热更新（推荐）
+
+日常校验用一条命令同时启动后端热重载和前端 Vite HMR，不重建镜像：
 
 ```sh
-# 终端一：数据库默认在 .local/tasks.sqlite3，与 Compose 的数据库卷相互独立
 uv sync --locked
-uv run --locked uvicorn backend.app.api:app --host 127.0.0.1 --port 8000 --reload --reload-dir backend
+pnpm --dir frontend install --frozen-lockfile
+uv run --locked python -m scripts.dev
 ```
 
-```sh
-# 终端二：前端开发服务器转发 /api 到 8000 端口
-pnpm --dir frontend install --frozen-lockfile
-pnpm --dir frontend dev --host 127.0.0.1
-```
+打开 http://127.0.0.1:5173/ 。修改 `backend/` 后后端自动重载，修改 `frontend/` 后页面热更新；数据库默认在 `.local/tasks.sqlite3`，与 Compose 的数据库卷相互独立。端口占用时可设置 `TW_API_PORT=18000 TW_WEB_PORT=15173` 或使用 `--api-port` / `--web-port`。按 `Ctrl-C` 同时停止前后端。
+
+如更习惯容器，可用 `docker compose -f compose.yaml -f compose.dev.yaml up --build --wait`，后端挂载 `backend/` 开启重载，前端 Vite 开发服务器挂载 `frontend/` 监听 5173 端口；首次仍需构建基础镜像。
 
 API 文档在 http://127.0.0.1:8000/docs 。后端接口改变时运行 `pnpm --dir frontend exec openapi-typescript http://127.0.0.1:8000/openapi.json -o src/schema.d.ts` 并检查生成差异，禁止手改生成文件。
 

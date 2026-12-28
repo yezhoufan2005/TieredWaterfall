@@ -1,0 +1,39 @@
+# 本地热更新：docker compose -f compose.yaml -f compose.dev.yaml up --build --wait
+# 后端挂载 backend 并开启 --reload；前端用 Vite 开发服务器挂载 frontend，修改后 HMR
+services:
+  app:
+    command:
+      - .venv/bin/uvicorn
+      - backend.app.api:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --reload
+      - --reload-dir
+      - backend
+    environment:
+      TW_STATIC: ""
+    volumes:
+      - tasks:/data
+      - ./backend:/app/backend
+      - ./pyproject.toml:/app/pyproject.toml:ro
+      - ./uv.lock:/app/uv.lock:ro
+  web:
+    image: node:24-alpine
+    working_dir: /web
+    command: >
+      sh -c "corepack enable && corepack prepare pnpm@11.15.1 --activate
+      && pnpm install --frozen-lockfile && pnpm dev --host 0.0.0.0 --port 5173"
+    environment:
+      TW_API_TARGET: http://app:8000
+    volumes:
+      - ./frontend:/web
+      - web_node_modules:/web/node_modules
+    ports:
+      - "127.0.0.1:${TW_WEB_PORT:-5173}:5173"
+    depends_on:
+      app:
+        condition: service_healthy
+volumes:
+  web_node_modules:
