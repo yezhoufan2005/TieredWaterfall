@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, Input, Modal, Select, message } from 'antd'
 import { ArrowLeft, CheckCheck, Download, FileText, History, PencilLine, Plus, RefreshCw, ShieldCheck, Trash2 } from 'lucide-react'
 import {
   createReport, createReportRule, disableReportRule, getReport, listReportRules, listReports,
-  listTasks, reviewReport, updateReportMetadata,
+  listTasks, reviewReport, updateReportMetadata, uploadReportDocument,
   type Report, type ReportMetadata, type ReportRule, type ReportSummary, type TaskSummary,
 } from './api'
 
@@ -281,7 +281,9 @@ export function Reports({ taskId }: { taskId: number }) {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<Dialog>()
+  const [uploading, setUploading] = useState(false)
   const [toast, context] = message.useMessage()
+  const fileInput = useRef<HTMLInputElement>(null)
 
   async function refreshList(prefer?: number) {
     const items = await listReports()
@@ -317,6 +319,21 @@ export function Reports({ taskId }: { taskId: number }) {
     query.set('report', String(selected.id))
     history.replaceState(null, '', `?${query}`)
   }, [selected])
+
+  async function uploadDocument(file: File | undefined) {
+    if (!file || !selected) return
+    setUploading(true)
+    try {
+      const updated = await uploadReportDocument(selected.id, file)
+      setSelected(updated)
+      await refreshList(updated.id)
+      toast.success('报告文件已解析，结论与证据已同步')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '报告文件解析失败')
+    } finally {
+      setUploading(false)
+    }
+  }
 
   async function choose(id: number) {
     setBusy(true)
@@ -427,6 +444,48 @@ export function Reports({ taskId }: { taskId: number }) {
               <p>{item.description || '未填写关联说明'}</p>
               {item.source && <small>{item.source}</small>}
             </div>)}
+          </section>
+          <section>
+            <h4><FileText size={16}/>报告原文与结构</h4>
+            <p className="source">支持 PDF、DOCX、HTML、JSON、CSV、XLSX；不保存原文件，解析结果保留页码、章节、表格与行号</p>
+            <div className="report-actions">
+              <Button size="small" icon={<FileText size={14}/>} loading={uploading}
+                onClick={() => fileInput.current?.click()}>上传原文/清单</Button>
+              <input ref={fileInput} type="file" aria-label="上传报告文件" hidden
+                accept=".pdf,.docx,.html,.htm,.json,.csv,.xlsx"
+                onChange={e => { void uploadDocument(e.target.files?.[0]); e.target.value = '' }}/>
+            </div>
+            {(selected.documents ?? []).length === 0 ? <p className="muted">尚未上传报告原文或结构化清单</p> :
+              (selected.documents ?? []).map(doc => <div className="entry document-entry" key={doc.id}>
+                <strong>{doc.filename} · {doc.kind.toUpperCase()} · {doc.status}</strong>
+                <p>{doc.method}{doc.pages ? ` · ${doc.pages} 页` : ''}</p>
+                {(doc.issues ?? []).map(issue => <p className="notice" key={issue}>{issue}</p>)}
+                {(doc.sections ?? []).length > 0 && <details>
+                  <summary>章节片段 {(doc.sections ?? []).length} 个</summary>
+                  {(doc.sections ?? []).slice(0, 20).map(item => <div className="document-item" key={item.id}>
+                    <strong>{item.heading || '正文片段'}</strong>
+                    <small>{item.source}{item.page ? ` · 第 ${item.page} 页` : ''}</small>
+                    {item.text && <p>{item.text}</p>}
+                  </div>)}
+                  {(doc.sections ?? []).length > 20 && <p className="muted">仅显示前 20 个片段</p>}
+                </details>}
+                {(doc.tables ?? []).length > 0 && <details>
+                  <summary>表格 {(doc.tables ?? []).length} 张</summary>
+                  {(doc.tables ?? []).slice(0, 10).map(table => <div className="document-item" key={table.id}>
+                    <strong>{table.caption || '未命名表格'}</strong>
+                    <small>{table.source}{table.page ? ` · 第 ${table.page} 页` : ''} · {(table.rows ?? []).length} 行</small>
+                    {(table.headers ?? []).length > 0 && <div className="document-table-wrap">
+                      <table className="document-table">
+                        <thead><tr>{(table.headers ?? []).map((cell, i) => <th key={i}>{cell || '–'}</th>)}</tr></thead>
+                        <tbody>{(table.rows ?? []).slice(0, 5).map((row, i) => <tr key={i}>
+                          {(table.headers ?? []).map((_, j) => <td key={j}>{row[j] ?? ''}</td>)}
+                        </tr>)}</tbody>
+                      </table>
+                    </div>}
+                  </div>)}
+                  {(doc.tables ?? []).length > 10 && <p className="muted">仅显示前 10 张表</p>}
+                </details>}
+              </div>)}
           </section>
           <section>
             <h4><History size={16}/>复核记录</h4>

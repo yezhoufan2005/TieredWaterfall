@@ -33,6 +33,21 @@ test('报告工作台创建、上下文提级、复核、字段变化联动与�
   await expect(detail).toContainText('R2 · 组合放大')
   await expect(detail).toContainText('场景 · 覆盖度：全国水文测站数据')
 
+  await detail.locator('input[type=file]').setInputFiles({
+    name: 'report-manifest.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      sections: [{ heading: '1 综述', level: 1, page: 2, text: '全年供水量 120 亿立方米' }],
+      tables: [{ caption: '表 1 供水量', page: 2, headers: ['指标', '数值'], rows: [['供水量', '120']] }],
+    })),
+  })
+  await expect(detail).toContainText('report-manifest.json · JSON · 已解析')
+  await detail.getByText('章节片段 1 个').click()
+  await expect(detail).toContainText('1 综述')
+  await expect(detail).toContainText('第 2 页')
+  await detail.getByText('表格 1 张').click()
+  await expect(detail).toContainText('表 1 供水量')
+
   await detail.getByRole('button', { name: '人工复核' }).click()
   const reviewDialog = page.getByRole('dialog')
   await reviewDialog.getByLabel('复核人').fill('E2E')

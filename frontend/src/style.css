@@ -227,3 +227,12 @@ section strong { font-weight: 500; }
 @media (max-width: 720px) {
   .context-row.scene-row, .context-row.association-row { grid-template-columns: 1fr 1fr; }
 }
+.document-entry details { margin-top: 6px; }
+.document-entry summary { cursor: pointer; font-size: 12px; color: var(--muted); }
+.document-item { margin-top: 8px; padding: 8px 10px; border-radius: 6px; background: #f7fafb; }
+.document-item small { display: block; margin-top: 2px; color: var(--muted); }
+.document-item p { margin: 4px 0 0; white-space: pre-wrap; }
+.document-table-wrap { margin-top: 6px; overflow-x: auto; }
+.document-table { border-collapse: collapse; font-size: 12px; min-width: 100%; }
+.document-table th, .document-table td { border: 1px solid #e4eaee; padding: 4px 6px; text-align: left; white-space: nowrap; }
+.document-table th { background: #eef4f6; }

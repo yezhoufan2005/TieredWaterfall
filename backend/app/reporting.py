@@ -13,6 +13,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from .documents import ReportDocument, document_evidence
 from .domain import CELL_TEXT, Description, Grade, RecordRow, Required
 
 ContextKind = Literal[
@@ -31,7 +32,7 @@ SharingScope = Literal["内部使用", "跨部门共享", "公开服务", "其�
 ReleaseForm = Literal["原始明细", "汇总统计", "脱敏结果", "其他"]
 ReportStatus = Literal["已匹配", "待复核", "已复核"]
 AdjustmentEffect = Literal["提级", "降级候选", "转复核", "说明"]
-EvidenceKind = Literal["字段", "规则", "标准", "上下文", "复核"]
+EvidenceKind = Literal["字段", "规则", "标准", "上下文", "文档", "复核"]
 ReportRuleFactor = Literal[
     "关联部门", "精度", "规模", "深度", "覆盖度", "重要性", "事件场景", "脱敏", "字段关联", "其他"
 ]
@@ -202,6 +203,7 @@ class Report(BaseModel):
     createdAt: datetime
     conclusion: ReportConclusion
     history: list[ReportReview] = Field(default_factory=list)
+    documents: list[ReportDocument] = Field(default_factory=list)
 
 
 class ReportSummary(BaseModel):
@@ -228,10 +230,17 @@ def grade_level(grade: int | None) -> str:
     return "一般数据"
 
 
-def report_fingerprint(metadata: ReportMetadata, rows: list[RecordRow]) -> str:
-    """字段结果与报告上下文的指纹，任一变化都使报告复核失效"""
+def report_fingerprint(
+    metadata: ReportMetadata,
+    rows: list[RecordRow],
+    documents: list[ReportDocument] | tuple[ReportDocument, ...] = (),
+) -> str:
+    """字段结果、报告上下文和已关联文档的指纹，任一变化都使报告复核失效"""
     data = {
         "metadata": metadata.model_dump(mode="json"),
+        "documents": [
+            {"id": item.id, "filename": item.filename, "status": item.status} for item in documents
+        ],
         "rows": [
             {
                 "id": row.id,
@@ -343,6 +352,7 @@ def conclude(
     rows: list[RecordRow],
     task_id: int,
     rules: list[ReportRule] | tuple[ReportRule, ...] = (),
+    documents: list[ReportDocument] | tuple[ReportDocument, ...] = (),
 ) -> ReportConclusion:
     """按字段结果、报告上下文、场景画像和项目规则生成报告级结论。不修改字段结果"""
     confirmed = [r for r in rows if r.status in {"已匹配", "已复核"} and r.result is not None]
@@ -375,6 +385,10 @@ def conclude(
     )
     mixed = len(paths) > 1
     evidence = [_field_evidence(r, task_id) for r in baseline_rows]
+    for document in documents:
+        evidence.extend(document_evidence(document))
+        if document.status in {"解析失败", "需人工补录"}:
+            gaps.append(f"文档“{document.filename}”{document.status}，需核对或补录")
     adjustments: list[Adjustment] = []
     current_grade = baseline_grade
     needs_review = bool(pending)

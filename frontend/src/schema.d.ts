@@ -179,6 +179,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/{report_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Report Document
+         * @description 上传报告原文或结构化清单，解析后保留页码、章节、表格和来源位置
+         */
+        post: operations["upload_report_document_api_reports__report_id__documents_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/{report_id}/export": {
         parameters: {
             query?: never;
@@ -557,6 +577,14 @@ export interface components {
              */
             file: string;
         };
+        /** Body_upload_report_document_api_reports__report_id__documents_post */
+        Body_upload_report_document_api_reports__report_id__documents_post: {
+            /**
+             * File
+             * Format: binary
+             */
+            file: string;
+        };
         /**
          * CallRecord
          * @description 一次模型调用的留存记录，回看时直接读取，不重新调用模型
@@ -661,13 +689,61 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** DocumentSection */
+        DocumentSection: {
+            /** Id */
+            id: string;
+            /**
+             * Heading
+             * @default
+             */
+            heading: string;
+            /**
+             * Level
+             * @default 0
+             */
+            level: number;
+            /** Page */
+            page?: number | null;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+        };
+        /** DocumentTable */
+        DocumentTable: {
+            /** Id */
+            id: string;
+            /**
+             * Caption
+             * @default
+             */
+            caption: string;
+            /** Page */
+            page?: number | null;
+            /** Headers */
+            headers?: string[];
+            /** Rows */
+            rows?: string[][];
+            /**
+             * Source
+             * @default
+             */
+            source: string;
+        };
         /** Evidence */
         Evidence: {
             /**
              * Kind
              * @enum {string}
              */
-            kind: "字段" | "规则" | "标准" | "上下文" | "复核";
+            kind: "字段" | "规则" | "标准" | "上下文" | "文档" | "复核";
             /** Ref */
             ref: string;
             /** Label */
@@ -913,6 +989,8 @@ export interface components {
             conclusion: components["schemas"]["ReportConclusion"];
             /** History */
             history?: components["schemas"]["ReportReview"][];
+            /** Documents */
+            documents?: components["schemas"]["ReportDocument"][];
         };
         /**
          * ReportAssociation
@@ -978,6 +1056,44 @@ export interface components {
             evidence?: components["schemas"]["Evidence"][];
             /** Gaps */
             gaps?: string[];
+        };
+        /**
+         * ReportDocument
+         * @description 报告原文的结构化表示。页码、章节、表格和行号用于回到原文定位证据
+         */
+        ReportDocument: {
+            /**
+             * Id
+             * @default 0
+             */
+            id: number;
+            /** Filename */
+            filename: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "pdf" | "docx" | "html" | "json" | "csv" | "xlsx";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "已解析" | "部分解析" | "需人工补录" | "解析失败";
+            /** Method */
+            method: string;
+            /**
+             * Pages
+             * @default 0
+             */
+            pages: number;
+            /** Sections */
+            sections?: components["schemas"]["DocumentSection"][];
+            /** Tables */
+            tables?: components["schemas"]["DocumentTable"][];
+            /** Issues */
+            issues?: string[];
+            /** Createdat */
+            createdAt?: string | null;
         };
         /** ReportMetadata */
         ReportMetadata: {
@@ -1920,6 +2036,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_report_document_api_reports__report_id__documents_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_report_document_api_reports__report_id__documents_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
