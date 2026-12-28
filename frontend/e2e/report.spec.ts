@@ -48,6 +48,16 @@ test('报告工作台创建、上下文提级、复核、字段变化联动与�
   await detail.getByText('表格 1 张').click()
   await expect(detail).toContainText('表 1 供水量')
 
+  await detail.getByRole('button', { name: '模型辅助' }).click()
+  const assistDialog = page.getByRole('dialog')
+  await expect(assistDialog).toContainText('提示版本 report-assist-v1')
+  await assistDialog.getByText('按当前外发模式将发送的报告证据').click()
+  await expect(assistDialog).toContainText('[D1]')
+  await expect(assistDialog).toContainText('全年供水量 120 亿立方米')
+  await assistDialog.getByText('回看已存报告调用记录').click()
+  await expect(assistDialog).toContainText(/没有该报告的模型调用记录|测试调用|token/)
+  await assistDialog.getByRole('button', { name: 'Close' }).click()
+
   await detail.getByRole('button', { name: '人工复核' }).click()
   const reviewDialog = page.getByRole('dialog')
   await reviewDialog.getByLabel('复核人').fill('E2E')

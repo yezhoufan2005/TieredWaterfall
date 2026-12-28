@@ -36,7 +36,19 @@ from .domain import (
     with_project_rules,
     with_tendencies,
 )
-from .llm import load_config
+from .llm import ServiceError, load_config
+from .report_assist import (
+    PROMPT_VERSION as REPORT_PROMPT_VERSION,
+)
+from .report_assist import (
+    REPORT_STRICT_RULES,
+    ReportAdoptRequest,
+    ReportCallRecord,
+    ReportModelState,
+    adopt_candidate,
+    report_evidence,
+    suggest_report,
+)
 from .reporting import (
     Report,
     ReportMetadata,
@@ -46,6 +58,7 @@ from .reporting import (
     ReportRuleDisableRequest,
     ReportRuleRequest,
     ReportSummary,
+    report_fingerprint,
 )
 from .runner import Runner, budget_left, current, start_of_day
 from .store import CallRecord, Conflict, RunState, Store, Task, TaskSummary
@@ -339,6 +352,140 @@ def create_app(
         document = parse_document(file.filename or "未命名", content)
         try:
             return app.state.store.add_report_document(report_id, document)
+        except LookupError as exc:
+            raise HTTPException(404, "报告不存在") from exc
+
+    def report_budget_left(report_id: int) -> tuple[int | None, str]:
+        settings = app.state.store.model_settings()
+        if not settings.budgetEnabled:
+            return None, ""
+        store = app.state.store
+        daily = settings.dailyTokens - store.usage(since=start_of_day())
+        report = settings.taskTokens - store.usage(report_id=report_id)
+        if daily <= report:
+            return daily, "单日预算已用尽"
+        return report, "单报告预算已用尽"
+
+    def report_model_state(report_id: int) -> ReportModelState:
+        report = get_report(report_id)
+        task = app.state.store.get(report.taskId)
+        if task is None:
+            raise HTTPException(404, "字段任务不存在")
+        suggestion = app.state.store.report_suggestion(report_id)
+        fingerprint = report_fingerprint(report.metadata, task.rows, report.documents)
+        valid = bool(
+            suggestion
+            and not suggestion.error
+            and suggestion.basisVersion == report.version
+            and suggestion.fingerprint == fingerprint
+        )
+        config = app.state.runner.config
+        settings = app.state.store.model_settings()
+        left, _ = report_budget_left(report_id)
+        return ReportModelState(
+            configured=config is not None,
+            model=config.model if config else "",
+            host=config.host if config else "",
+            promptVersion=REPORT_PROMPT_VERSION,
+            settings=settings,
+            usedToday=app.state.store.usage(since=start_of_day()),
+            reportUsed=app.state.store.usage(report_id=report_id),
+            budgetLeft=left,
+            valid=valid,
+            suggestion=suggestion,
+            strictRules=list(REPORT_STRICT_RULES),
+        )
+
+    @app.get("/api/reports/{report_id}/model")
+    def report_model(report_id: int) -> ReportModelState:
+        return report_model_state(report_id)
+
+    @app.post("/api/reports/{report_id}/model")
+    def generate_report_model(report_id: int) -> ReportModelState:
+        """从已解析报告章节和表格抽取候选，保存调用记录和建议，不修改报告级别"""
+        report = get_report(report_id)
+        task = app.state.store.get(report.taskId)
+        if task is None:
+            raise HTTPException(404, "字段任务不存在")
+        config = app.state.runner.config
+        if config is None:
+            raise HTTPException(409, "未配置模型服务，请在本机 .env 中设置 TW_MODEL_* 三项")
+        settings = app.state.store.model_settings()
+        left, reason = report_budget_left(report_id)
+        if left is not None and left <= 0:
+            raise HTTPException(409, reason)
+        client = app.state.runner.client(config)
+        calls: list[dict] = []
+
+        def call(system: str, user: str, thinking_disabled: bool = False):
+            reply = client.complete(system, user, thinking_disabled=thinking_disabled)
+            calls.append(
+                {
+                    "system": system,
+                    "user": user,
+                    "reply": reply.content,
+                    "model": reply.model,
+                    "latencyMs": reply.latency_ms,
+                    "promptTokens": reply.prompt_tokens,
+                    "completionTokens": reply.completion_tokens,
+                    "cachedPromptTokens": reply.cached_prompt_tokens,
+                }
+            )
+            return reply
+
+        try:
+            result = suggest_report(report, task.rows, settings, call)
+        except Skip as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except ServiceError as exc:
+            raise HTTPException(503, str(exc)) from exc
+        finally:
+            for record in calls:
+                app.state.store.log_report_call(
+                    report_id,
+                    record["promptTokens"] + record["completionTokens"],
+                    record,
+                )
+        app.state.store.save_report_suggestion(report_id, result)
+        return report_model_state(report_id)
+
+    @app.get("/api/reports/{report_id}/model/outbound")
+    def report_outbound_preview(report_id: int) -> dict[str, str]:
+        report = get_report(report_id)
+        task = app.state.store.get(report.taskId)
+        if task is None:
+            raise HTTPException(404, "字段任务不存在")
+        try:
+            return report_evidence(report, task.rows, app.state.store.model_settings())
+        except Skip as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.get("/api/reports/{report_id}/model/calls")
+    def report_model_calls(report_id: int) -> list[ReportCallRecord]:
+        get_report(report_id)
+        return app.state.store.report_calls(report_id)
+
+    @app.post("/api/reports/{report_id}/model/adopt")
+    def adopt_report_candidate(report_id: int, request: ReportAdoptRequest) -> Report:
+        """人工采纳一条模型候选，写入报告上下文或场景画像并重新推导报告结论"""
+        report = get_report(report_id)
+        if report.version != request.version:
+            raise HTTPException(409, "报告已更新，请刷新后重新核对")
+        task = app.state.store.get(report.taskId)
+        suggestion = app.state.store.report_suggestion(report_id)
+        if task is None or suggestion is None or suggestion.error:
+            raise HTTPException(409, "没有可采纳的报告模型建议")
+        fingerprint = report_fingerprint(report.metadata, task.rows, report.documents)
+        if suggestion.basisVersion != report.version or suggestion.fingerprint != fingerprint:
+            raise HTTPException(409, "报告字段或上下文已更新，模型建议已失效")
+        if request.candidateIndex >= len(suggestion.candidates):
+            raise HTTPException(404, "候选不存在")
+        candidate = suggestion.candidates[request.candidateIndex]
+        metadata = adopt_candidate(report.metadata, candidate, suggestion, request.reason.strip())
+        try:
+            return app.state.store.update_report_metadata(report_id, request.version, metadata)
+        except Conflict as exc:
+            raise HTTPException(409, "报告已更新，请刷新后重新核对") from exc
         except LookupError as exc:
             raise HTTPException(404, "报告不存在") from exc
 

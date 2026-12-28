@@ -199,6 +199,81 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/{report_id}/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report Model */
+        get: operations["report_model_api_reports__report_id__model_get"];
+        put?: never;
+        /**
+         * Generate Report Model
+         * @description 从已解析报告章节和表格抽取候选，保存调用记录和建议，不修改报告级别
+         */
+        post: operations["generate_report_model_api_reports__report_id__model_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/model/outbound": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report Outbound Preview */
+        get: operations["report_outbound_preview_api_reports__report_id__model_outbound_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/model/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report Model Calls */
+        get: operations["report_model_calls_api_reports__report_id__model_calls_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{report_id}/model/adopt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Adopt Report Candidate
+         * @description 人工采纳一条模型候选，写入报告上下文或场景画像并重新推导报告结论
+         */
+        post: operations["adopt_report_candidate_api_reports__report_id__model_adopt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/{report_id}/export": {
         parameters: {
             query?: never;
@@ -992,6 +1067,15 @@ export interface components {
             /** Documents */
             documents?: components["schemas"]["ReportDocument"][];
         };
+        /** ReportAdoptRequest */
+        ReportAdoptRequest: {
+            /** Version */
+            version: number;
+            /** Candidateindex */
+            candidateIndex: number;
+            /** Reason */
+            reason: string;
+        };
         /**
          * ReportAssociation
          * @description 报告内字段关联，引用同一字段任务中的来源序号
@@ -1014,6 +1098,42 @@ export interface components {
              * @default
              */
             source: string;
+        };
+        /** ReportCallRecord */
+        ReportCallRecord: {
+            /** Reportid */
+            reportId: number;
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+            /** Tokens */
+            tokens: number;
+            /** Model */
+            model: string;
+            /** Latencyms */
+            latencyMs: number;
+            /** System */
+            system: string;
+            /** User */
+            user: string;
+            /** Reply */
+            reply: string;
+        };
+        /** ReportCandidate */
+        ReportCandidate: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "字段" | "指标" | "区域" | "时间" | "关联部门" | "精度" | "规模" | "覆盖度" | "深度" | "重要性" | "事件场景" | "脱敏" | "其他";
+            /** Value */
+            value: string;
+            /** Reason */
+            reason: string;
+            /** Evidence Ids */
+            evidence_ids: string[];
         };
         /** ReportConclusion */
         ReportConclusion: {
@@ -1157,6 +1277,47 @@ export interface components {
             /** Version */
             version: number;
             metadata: components["schemas"]["ReportMetadata"];
+        };
+        /** ReportModelState */
+        ReportModelState: {
+            /** Configured */
+            configured: boolean;
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Host
+             * @default
+             */
+            host: string;
+            /**
+             * Promptversion
+             * @default report-assist-v1
+             */
+            promptVersion: string;
+            settings: components["schemas"]["ModelSettings"];
+            /**
+             * Usedtoday
+             * @default 0
+             */
+            usedToday: number;
+            /**
+             * Reportused
+             * @default 0
+             */
+            reportUsed: number;
+            /** Budgetleft */
+            budgetLeft?: number | null;
+            /**
+             * Valid
+             * @default false
+             */
+            valid: boolean;
+            suggestion?: components["schemas"]["ReportSuggestion"] | null;
+            /** Strictrules */
+            strictRules?: string[];
         };
         /**
          * ReportRequest
@@ -1325,6 +1486,55 @@ export interface components {
              * @default false
              */
             demo: boolean;
+        };
+        /** ReportSuggestion */
+        ReportSuggestion: {
+            /** Basisversion */
+            basisVersion: number;
+            /** Fingerprint */
+            fingerprint: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+            /** Candidates */
+            candidates?: components["schemas"]["ReportCandidate"][];
+            /**
+             * Model
+             * @default
+             */
+            model: string;
+            /**
+             * Disclosure
+             * @enum {string}
+             */
+            disclosure: "宽松" | "严格";
+            /**
+             * Promptversion
+             * @default report-assist-v1
+             */
+            promptVersion: string;
+            /**
+             * Tokens
+             * @default 0
+             */
+            tokens: number;
+            /**
+             * Cachedtokens
+             * @default 0
+             */
+            cachedTokens: number;
+            /**
+             * Time
+             * Format: date-time
+             */
+            time: string;
+            /**
+             * Error
+             * @default
+             */
+            error: string;
         };
         /** ReportSummary */
         ReportSummary: {
@@ -2071,6 +2281,167 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Report"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_model_api_reports__report_id__model_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportModelState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    generate_report_model_api_reports__report_id__model_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportModelState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_outbound_preview_api_reports__report_id__model_outbound_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    report_model_calls_api_reports__report_id__model_calls_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportCallRecord"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    adopt_report_candidate_api_reports__report_id__model_adopt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportAdoptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
