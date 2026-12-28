@@ -163,6 +163,7 @@ pnpm --dir frontend dev --host 127.0.0.1
 | `python -m scripts.freeze_evaluation_split` | 生成并校验开发集与留出集切分清单 | 是 |
 | `python -m scripts.evaluate_model [--rules-only] [--score-only] [--variant ...]` | 评估模型建议或规则流程，结果留存在本机 | 按模式 |
 | `python -m scripts.ablate_development` | 开发集逐级对照，只读缓存，不调用模型 | 缓存 |
+| `python -m scripts.evaluate_reports [--materials 目录] [--output 文件]` | 报告级合成基准、消融和公开报告结构/证据覆盖评估，不调用模型 | 可选 |
 | `python -m scripts.export_experiments` | 汇总 `docs/experiments/runs.csv` | 报告 |
 
 本地检查：`uv run --locked ruff check .`、`uv run --locked ruff format --check .`、`uv run --locked pytest`、`pnpm --dir frontend lint`、`pnpm --dir frontend test`、`pnpm --dir frontend build`。本机 Chrome 端到端：`pnpm --dir frontend e2e`，默认连接 8080 端口，可通过 `TW_BASE_URL` 指定独立测试实例。

@@ -57,7 +57,7 @@ docker run -d --name tw-offline --network tw-drill-offline -v tw-drill-offline:/
 docker exec -i tw-offline /app/.venv/bin/python - --image-check --expect-offline < scripts/release_smoke.py
 ```
 
-断网演练不使用端口映射，因为内部网络下端口转发不可达。冒烟脚本在容器内访问 `http://127.0.0.1:8000`，同时确认 `https://example.com` 不可达。前端构建不引用外部字体、脚本或接口，联网演练中在浏览器开发者工具的网络面板确认除当前页面地址外没有其他请求来源、控制台无报错即可。人工复核在断网时同样保存在本机数据库卷，可用 `/api/tasks/{id}/rows/{row}/reviews` 后重新读取任务复查。
+断网演练不使用端口映射，因为内部网络下端口转发不可达。冒烟脚本在容器内访问 `http://127.0.0.1:8000`，同时确认 `https://example.com` 不可达；除字段样例、导出和重新读取外，还会创建合成报告、上传结构化清单并检查报告导出与模型辅助状态。前端构建不引用外部字体、脚本或接口，联网演练中在浏览器开发者工具的网络面板确认除当前页面地址外没有其他请求来源、控制台无报错即可。人工复核在断网时同样保存在本机数据库卷，可用 `/api/tasks/{id}/rows/{row}/reviews` 后重新读取任务复查。
 
 演练结束清理：`docker rm -f tw-drill-online tw-offline; docker volume rm tw-drill-online tw-drill-offline; docker network rm tw-drill-offline`。
 
