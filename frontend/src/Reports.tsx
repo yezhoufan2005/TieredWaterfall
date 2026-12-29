@@ -424,7 +424,7 @@ function ReportAssistDialog({ report, busy, close, adopt }: {
         {suggestion ? '重新抽取候选' : '从报告章节和表格抽取候选'}
       </Button>
     </div>
-    <p className="muted">模型只从已解析章节和表格提出上下文与定级要素候选，每条候选必须引用证据编号且取值能在引用原文中找到；模型不直接修改报告级别，人工采纳后才写入报告元数据并由规则重新推导</p>
+    <p className="muted">模型只从已解析章节、表格和本地视觉模型生成的图片描述提出上下文与定级要素候选，每条候选必须引用证据编号且取值能在引用原文中找到；严格模式不发送图片或视觉描述；模型不直接修改报告级别，人工采纳后才写入报告元数据并由规则重新推导</p>
     {suggestion && (suggestion.error
       ? <p className="error">生成失败：{suggestion.error}</p>
       : <>
@@ -734,7 +734,7 @@ export function Reports({ taskId }: { taskId: number }) {
                 {(doc.sections ?? []).length > 0 && <details>
                   <summary>章节片段 {(doc.sections ?? []).length} 个</summary>
                   {(doc.sections ?? []).slice(0, 20).map(item => <div className="document-item" key={item.id}>
-                    <strong>{item.heading || '正文片段'}</strong>
+                    <strong>{item.origin === '视觉' ? '视觉描述 · ' : ''}{item.heading || '正文片段'}</strong>
                     <small>{item.source}{item.page ? ` · 第 ${item.page} 页` : ''}</small>
                     {item.text && <p>{item.text}</p>}
                   </div>)}

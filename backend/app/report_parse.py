@@ -9,8 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import UTC, datetime
 
-from .documents import DocumentKind, OcrEngine, ParseJob, parse_document
+from .documents import DocumentKind, OcrEngine, ParseJob, VisionEngine, parse_document
 from .store import Conflict, Store
+from .vision import vision_for
 
 
 class ParseQueue:
@@ -18,11 +19,13 @@ class ParseQueue:
         self,
         store: Store,
         ocr: OcrEngine | None = None,
+        vision: VisionEngine | None = None,
         max_workers: int = 2,
         timeout_seconds: int = 120,
     ):
         self.store = store
         self.ocr = ocr
+        self.vision = vision
         self.timeout_seconds = timeout_seconds
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="parse")
         # 仅保存尚未成功解析或可重试的原文件，成功或进程退出后清除
@@ -103,7 +106,13 @@ class ParseQueue:
         )
         if current is None:
             return
-        future = self._executor.submit(parse_document, filename, content, self.ocr)
+        future = self._executor.submit(
+            parse_document,
+            filename,
+            content,
+            self.ocr,
+            vision_for(self.store, current.reportId, self.vision),
+        )
         try:
             document = future.result(timeout=timeout)
         except FutureTimeoutError:

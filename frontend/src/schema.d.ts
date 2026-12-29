@@ -851,6 +851,12 @@ export interface components {
              * @default
              */
             source: string;
+            /**
+             * Origin
+             * @default 文本
+             * @enum {string}
+             */
+            origin: "文本" | "OCR" | "视觉";
         };
         /** DocumentTable */
         DocumentTable: {
