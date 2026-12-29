@@ -21,6 +21,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/features": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Features */
+        get: operations["features_api_features_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Catalog
+         * @description 当前内置或本地标准目录，供标准与规则中心和首页展示使用
+         */
+        get: operations["catalog_api_catalog_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/preview": {
         parameters: {
             query?: never;
@@ -941,6 +978,26 @@ export interface components {
             source: string;
             /** Grade */
             grade?: number | null;
+        };
+        /**
+         * Features
+         * @description 前端功能开关。只控制入口和展示，不改变已有数据、规则结论和导出格式
+         */
+        Features: {
+            /** Batchprocessing */
+            batchProcessing: boolean;
+            /** Evaluationcenter */
+            evaluationCenter: boolean;
+            /** Reportbatchcreate */
+            reportBatchCreate: boolean;
+            /** Advancedanalytics */
+            advancedAnalytics: boolean;
+            /** Darkmode */
+            darkMode: boolean;
+            /** Commandpalette */
+            commandPalette: boolean;
+            /** Demomode */
+            demoMode: boolean;
         };
         /** GradeFactor */
         GradeFactor: {
@@ -2267,6 +2324,46 @@ export interface operations {
                     "application/json": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    features_api_features_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Features"];
+                };
+            };
+        };
+    };
+    catalog_api_catalog_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Catalog"];
                 };
             };
         };

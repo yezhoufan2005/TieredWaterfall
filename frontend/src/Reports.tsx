@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { AppShell } from './app/AppShell'
+import { navigate } from './app/router'
 import { Button, Input, InputNumber, Modal, Segmented, Select, Switch, message } from 'antd'
 import { ArrowLeft, Bot, CheckCheck, Download, FileText, History, PencilLine, Plus, RefreshCw, Send, ShieldCheck, Trash2 } from 'lucide-react'
 import {
@@ -115,24 +117,24 @@ function MetadataForm({ value, onChange }: {
 }
 
 function CreateReportDialog({ taskId, close, busy, save }: {
-  taskId: number
+  taskId?: number
   close: () => void
   busy: boolean
   save: (name: string, taskId: number, metadata: ReportMetadata, templateId?: string) => void
 }) {
   const [name, setName] = useState('示例报告')
-  const [selectedTask, setSelectedTask] = useState(taskId)
+  const [selectedTask, setSelectedTask] = useState<number | undefined>(taskId)
   const [tasks, setTasks] = useState<TaskSummary[]>([])
   const [templates, setTemplates] = useState<ReportTemplate[]>([])
   const [templateId, setTemplateId] = useState<string>()
   const [meta, setMeta] = useState<ReportMetadata>(emptyMeta)
   useEffect(() => {
-    listTasks().then(setTasks).catch(() => setTasks([]))
+    listTasks().then(items => { setTasks(items); setSelectedTask(current => current ?? items[0]?.id) }).catch(() => setTasks([]))
     listReportTemplates().then(items => setTemplates(items)).catch(() => setTemplates([]))
   }, [])
   return <Modal open title="新建报告任务" width={720} confirmLoading={busy} onCancel={close} cancelText="取消"
     okText="创建报告" okButtonProps={{disabled: !meta.title.trim() || !name.trim() || !selectedTask}}
-    onOk={() => save(name.trim(), selectedTask, {...meta, title: meta.title.trim()}, templateId)}>
+    onOk={() => selectedTask && save(name.trim(), selectedTask, {...meta, title: meta.title.trim()}, templateId)}>
     <label>任务名称<Input value={name} onChange={e => setName(e.target.value)} maxLength={256}/></label>
     <label>关联字段任务<Select value={selectedTask} onChange={setSelectedTask} style={{width: '100%'}}
       options={tasks.map(task => ({ value: task.id, label: `#${task.id} ${task.name} · ${task.rows} 个字段${task.statuses ? ` · ${Object.entries(task.statuses).map(([k, v]) => `${k} ${v}`).join('，')}` : ''}` }))}/></label>
@@ -535,12 +537,14 @@ function ReportAssistDialog({ report, busy, close, adopt }: {
   </Modal>
 }
 
-export function Reports({ taskId }: { taskId: number }) {
+export function Reports({ taskId, reportId }: { taskId?: number; reportId?: number }) {
+  const queryTask = Number(new URLSearchParams(location.search).get('task')) || undefined
+  const activeTaskId = taskId ?? queryTask
   const [reports, setReports] = useState<ReportSummary[]>([])
   const [selected, setSelected] = useState<Report>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [dialog, setDialog] = useState<Dialog>()
+  const [dialog, setDialog] = useState<Dialog | undefined>(() => new URLSearchParams(location.search).get('create') === '1' ? 'create' : undefined)
   const [uploading, setUploading] = useState(false)
   const [ruleDiff, setRuleDiff] = useState<RuleDiffState>()
   const [toast, context] = message.useMessage()
@@ -549,8 +553,7 @@ export function Reports({ taskId }: { taskId: number }) {
   async function refreshList(prefer?: number) {
     const items = await listReports()
     setReports(items)
-    const requested = Number(new URLSearchParams(location.search).get('report'))
-    const target = prefer ?? (requested || items[0]?.id)
+    const target = prefer ?? reportId ?? items[0]?.id
     const next = items.find(item => item.id === target) ?? items[0]
     if (next) setSelected(await getReport(next.id))
     else setSelected(undefined)
@@ -561,8 +564,7 @@ export function Reports({ taskId }: { taskId: number }) {
     listReports().then(async items => {
       if (cancelled) return
       setReports(items)
-      const requested = Number(new URLSearchParams(location.search).get('report'))
-      const next = items.find(item => item.id === requested) ?? items[0]
+      const next = items.find(item => item.id === reportId) ?? items[0]
       if (next) {
         const report = await getReport(next.id)
         if (!cancelled) setSelected(report)
@@ -571,15 +573,13 @@ export function Reports({ taskId }: { taskId: number }) {
       if (!cancelled) setError(e instanceof Error ? e.message : '报告加载失败')
     })
     return () => { cancelled = true }
-  }, [])
+  }, [reportId])
 
   useEffect(() => {
     if (!selected) return
-    const query = new URLSearchParams(location.search)
-    query.set('view', 'reports')
-    query.set('report', String(selected.id))
-    history.replaceState(null, '', `?${query}`)
-  }, [selected])
+    const query = activeTaskId ? `?task=${activeTaskId}` : ''
+    history.replaceState(null, '', `/reports/${selected.id}${query}`)
+  }, [selected, activeTaskId])
 
   const selectedId = selected?.id
   const selectedVersion = selected?.version
@@ -658,19 +658,15 @@ export function Reports({ taskId }: { taskId: number }) {
   }
 
   const conclusion = selected?.conclusion
-  return <div className="app report-app">
+  return <AppShell route={selected ? { page: 'report', id: selected.id } : { page: 'reports' }} mode="SL/T 864 · 1 至 5 级">
     {context}
-    <header>
-      <div className="brand"><FileText size={26} strokeWidth={2.5}/>TieredWaterfall</div>
-      <span className="product">报告级分类分级</span>
-      <span className="mode">SL/T 864 · 1 至 5 级</span>
-      <Button type="text" icon={<ArrowLeft size={16}/>} onClick={() => { location.href = `?task=${taskId}` }}>返回字段核对</Button>
-      <Button type="text" icon={<ShieldCheck size={16}/>} onClick={() => setDialog('rules')}>报告规则</Button>
-      <Button type="text" icon={<RefreshCw size={16}/>} onClick={() => void refreshList(selected?.id)}>刷新</Button>
-    </header>
+    <div className="page report-page">
     <div className="task">
       <div className="task-label"><h1>报告工作台</h1><span><FileText size={16}/>{selected?.name || '尚未创建报告'}</span></div>
       <div className="actions">
+        <Button icon={<ArrowLeft size={15}/>} onClick={() => navigate(activeTaskId ? `/fields/${activeTaskId}` : '/fields')}>返回字段核对</Button>
+        <Button icon={<ShieldCheck size={15}/>} onClick={() => setDialog('rules')}>报告规则</Button>
+        <Button icon={<RefreshCw size={15}/>} onClick={() => void refreshList(selected?.id)}>刷新</Button>
         <Button type="primary" icon={<Plus size={15}/>} onClick={() => setDialog('create')}>新建报告</Button>
       </div>
     </div>
@@ -701,7 +697,7 @@ export function Reports({ taskId }: { taskId: number }) {
             <dt>编制单位</dt><dd>{selected.metadata.issuer || '未填写'}</dd>
             <dt>区域/时间</dt><dd>{selected.metadata.region || '–'} · {selected.metadata.period || '–'}</dd>
             <dt>共享/发布</dt><dd>{selected.metadata.sharingScope} · {selected.metadata.releaseForm}</dd>
-            <dt>关联任务</dt><dd><a href={`?task=${selected.taskId}`}>字段任务 #{selected.taskId}</a></dd>
+            <dt>关联任务</dt><dd><a href={`/fields/${selected.taskId}`} onClick={event => { event.preventDefault(); navigate(`/fields/${selected.taskId}`) }}>字段任务 #{selected.taskId}</a></dd>
           </dl>
           <section>
             <h4><ShieldCheck size={17}/>报告级结论</h4>
@@ -839,7 +835,7 @@ export function Reports({ taskId }: { taskId: number }) {
         </div>
       </aside> : <aside className="details empty">请选择或新建报告</aside>}
     </main>
-    {dialog === 'create' && <CreateReportDialog taskId={taskId} busy={busy} close={() => setDialog(undefined)}
+    {dialog === 'create' && <CreateReportDialog taskId={activeTaskId} busy={busy} close={() => setDialog(undefined)}
       save={(name, selectedTask, meta, templateId) => submit(async () => {
         const created = await createReport({ name, taskId: selectedTask, metadata: meta, templateId, demo: false, tendencies: false })
         await refreshList(created.id)
@@ -875,5 +871,6 @@ export function Reports({ taskId }: { taskId: number }) {
         await refreshList(updated.id)
         toast.success(decision === '转复核' ? '已转待复核' : '已保存报告级复核')
       })}/>}
-  </div>
+    </div>
+    </AppShell>
 }

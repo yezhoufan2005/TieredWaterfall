@@ -16,6 +16,7 @@ from zipfile import BadZipFile
 from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from starlette.exceptions import HTTPException as StarletteHTTPException
 from xlrd import XLRDError
 from xlrd.compdoc import CompDocError
 
@@ -142,6 +143,38 @@ class ModelStatus(BaseModel):
     strictRules: list[str]
 
 
+class Features(BaseModel):
+    """前端功能开关。只控制入口和展示，不改变已有数据、规则结论和导出格式"""
+
+    batchProcessing: bool
+    evaluationCenter: bool
+    reportBatchCreate: bool
+    advancedAnalytics: bool
+    darkMode: bool
+    commandPalette: bool
+    demoMode: bool
+
+
+def load_features() -> Features:
+    """环境变量覆盖默认值；空值、0、false、off、no 均视为关闭"""
+    defaults = {
+        "TW_FEATURE_BATCH_PROCESSING": ("batchProcessing", True),
+        "TW_FEATURE_EVALUATION_CENTER": ("evaluationCenter", True),
+        "TW_FEATURE_REPORT_BATCH_CREATE": ("reportBatchCreate", False),
+        "TW_FEATURE_ADVANCED_ANALYTICS": ("advancedAnalytics", False),
+        "TW_FEATURE_DARK_MODE": ("darkMode", False),
+        "TW_FEATURE_COMMAND_PALETTE": ("commandPalette", False),
+        "TW_FEATURE_DEMO_MODE": ("demoMode", True),
+    }
+    values = {}
+    for name, (field, default) in defaults.items():
+        raw = os.environ.get(name)
+        values[field] = (
+            default if raw is None else raw.strip().lower() not in {"", "0", "false", "off", "no"}
+        )
+    return Features(**values)
+
+
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     rows: list[int] | None = Field(default=None, max_length=MAX_ROWS)
@@ -184,6 +217,19 @@ class DisableRequest(BaseModel):
 class BatchResult(BaseModel):
     adopted: list[RecordRow]
     skipped: dict[int, str]
+
+
+class SPAStaticFiles(StaticFiles):
+    """前端使用路径路由，构建产物中不存在的页面路径回落到 index.html"""
+
+    async def get_response(self, path: str, scope):
+        try:
+            return await super().get_response(path, scope)
+        except StarletteHTTPException as exc:
+            # 带扩展名的资源缺失仍返回 404，避免把脚本或图片错误地返回成 HTML
+            if exc.status_code == 404 and "." not in path.rsplit("/", 1)[-1]:
+                return await super().get_response("index.html", scope)
+            raise
 
 
 def load_tendencies(path: Path | None, catalog: Catalog) -> tuple[Tendencies | None, str]:
@@ -235,6 +281,15 @@ def create_app(
     @app.get("/api/health")
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/api/features")
+    def features() -> Features:
+        return load_features()
+
+    @app.get("/api/catalog")
+    def catalog() -> Catalog:
+        """当前内置或本地标准目录，供标准与规则中心和首页展示使用"""
+        return app.state.catalog
 
     @app.post("/api/preview")
     def preview(file: UploadFile) -> Preview:
@@ -889,7 +944,7 @@ def create_app(
         )
 
     if static := os.getenv("TW_STATIC"):
-        app.mount("/", StaticFiles(directory=static, html=True))
+        app.mount("/", SPAStaticFiles(directory=static, html=True))
     return app
 
 
