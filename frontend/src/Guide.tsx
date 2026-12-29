@@ -1,6 +1,7 @@
 import { Button } from 'antd'
-import { ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Monitor, RotateCcw, X } from 'lucide-react'
 import type { RecordRow } from './api'
+import { usePresentation } from './presentation'
 
 type Find = (table: string, code: string) => RecordRow | undefined
 
@@ -63,6 +64,7 @@ export function Guide({ step, rows, go, reset, exit }: {
   const find: Find = (table, code) => rows.find(r => r.table === table && r.code === code)
   const current = steps[step]
   const row = find(current.table, current.code)
+  const { on, toggle } = usePresentation()
   return <section className="guide" aria-label="演示引导" aria-live="polite">
     <div className="guide-head">
       <span className="guide-badge">演示引导 · 合成样例</span>
@@ -74,6 +76,7 @@ export function Guide({ step, rows, go, reset, exit }: {
           ? <Button size="small" type="primary" onClick={() => go(1)}>下一步<ChevronRight size={15}/></Button>
           : <Button size="small" type="primary" onClick={exit}>完成</Button>}
         <Button type="text" size="small" icon={<RotateCcw size={14}/>} onClick={reset}>重置样例</Button>
+        <Button type="text" size="small" icon={<Monitor size={14}/>} aria-pressed={on} onClick={toggle}>投屏</Button>
         <Button type="text" size="small" aria-label="结束演示" icon={<X size={15}/>} onClick={exit}/>
       </div>
     </div>

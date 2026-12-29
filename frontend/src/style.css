@@ -407,3 +407,12 @@ section strong { font-weight: 500; }
   .diff-grid, .eval-highlights { grid-template-columns: 1fr; }
   .report-filters .ant-input-affix-wrapper { width: 100%; }
 }
+
+/* 阶段 5：演示脚本与投屏模式 */
+.demo-script { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.demo-script li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); }
+.demo-script b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--wash); color: var(--brand); font-size: 12px; flex: none; }
+body.presenting .guide { padding: 16px 22px; }
+body.presenting .guide h2 { font-size: 20px; }
+body.presenting .guide p { font-size: 17px; line-height: 1.75; max-width: none; }
+body.presenting .guide-head small { font-size: 14px; }
