@@ -43,7 +43,7 @@ class ModelConfig:
         return self.base_url.split("://", 1)[-1].split("/", 1)[0]
 
 
-def load_config(env_file: Path = Path(".env")) -> ModelConfig | None:
+def load_config(env_file: Path = Path(".env"), prefix: str = "TW_MODEL") -> ModelConfig | None:
     """环境变量优先，其次读取仓库根目录 .env，缺任一项时视为未配置"""
     values = {}
     if env_file.is_file():
@@ -51,16 +51,26 @@ def load_config(env_file: Path = Path(".env")) -> ModelConfig | None:
             key, sep, value = line.partition("=")
             if sep and not key.lstrip().startswith("#"):
                 values[key.strip()] = value.strip()
-    names = ("TW_MODEL_BASE_URL", "TW_MODEL_API_KEY", "TW_MODEL_NAME", "TW_MODEL_PROXY")
+    names = (
+        f"{prefix}_BASE_URL",
+        f"{prefix}_API_KEY",
+        f"{prefix}_NAME",
+        f"{prefix}_PROXY",
+    )
     pick = {name: os.environ.get(name) or values.get(name, "") for name in names}
     if not all(pick[name] for name in names[:3]):
         return None
     return ModelConfig(
-        base_url=pick["TW_MODEL_BASE_URL"].rstrip("/"),
-        api_key=pick["TW_MODEL_API_KEY"],
-        model=pick["TW_MODEL_NAME"],
-        proxy=pick["TW_MODEL_PROXY"],
+        base_url=pick[names[0]].rstrip("/"),
+        api_key=pick[names[1]],
+        model=pick[names[2]],
+        proxy=pick[names[3]],
     )
+
+
+def load_vision_config(env_file: Path = Path(".env")) -> ModelConfig | None:
+    """可选本地视觉模型配置，未完整配置时不启用视觉调用"""
+    return load_config(env_file, prefix="TW_VISION")
 
 
 class ChatClient:

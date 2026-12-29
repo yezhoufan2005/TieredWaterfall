@@ -332,6 +332,7 @@ class Store:
         )
 
     def get_report(self, report_id: int) -> Report | None:
+        # 报告行、文档和解析任务在同一个读事务中取，避免任务刚完成时读到旧版本号
         with self.engine.connect() as conn:
             row = (
                 conn.execute(
@@ -348,12 +349,14 @@ class Store:
                 .mappings()
                 .first()
             )
-        if not row:
-            return None
+            if not row:
+                return None
+            documents = self._documents(row.id, conn)
+            parse_jobs = self._parse_jobs(row.id, conn)
         task = self.get(row.task_id)
         if task is None:
             return None
-        return self._report_from_row(row, task, self._documents(row.id), self._parse_jobs(row.id))
+        return self._report_from_row(row, task, documents, parse_jobs)
 
     def list_reports(self, limit: int) -> list[ReportSummary]:
         with self.engine.connect() as conn:

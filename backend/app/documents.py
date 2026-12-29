@@ -65,6 +65,21 @@ class OcrPage(BaseModel):
 OcrEngine = Callable[[str, bytes, int | None], OcrPage]
 
 
+class VisionPage(BaseModel):
+    """单张图片的视觉模型描述。只产生待核对证据，不给出分类分级级别"""
+
+    text: str = ""
+    engine: str = ""
+    issues: list[str] = Field(default_factory=list)
+    model: str = ""
+    tokens: int = 0
+    latencyMs: int = 0
+
+
+# 可选视觉模型回调：参数为文件名、图片内容和 OCR 提示文本，返回可见内容描述
+VisionEngine = Callable[[str, bytes, str], VisionPage]
+
+
 class DocumentSection(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: str
@@ -73,6 +88,8 @@ class DocumentSection(BaseModel):
     page: int | None = None
     text: DocumentText = ""
     source: str = ""
+    # 证据来源：普通文本、OCR 或本地视觉模型描述；严格外发时不发送视觉描述
+    origin: Literal["文本", "OCR", "视觉"] = "文本"
 
 
 class DocumentTable(BaseModel):
@@ -177,6 +194,7 @@ def _add_section(
     source: str,
     *,
     truncated: bool = False,
+    origin: Literal["文本", "OCR", "视觉"] = "文本",
 ) -> None:
     heading = _clean(heading, 300)
     body = _text(text)
@@ -197,6 +215,7 @@ def _add_section(
             page=page,
             text=body,
             source=source,
+            origin=origin,
         )
     )
 
@@ -235,7 +254,13 @@ def _add_table(
     )
 
 
-def _add_text_sections(document: ReportDocument, text: str, page: int | None, source: str) -> int:
+def _add_text_sections(
+    document: ReportDocument,
+    text: str,
+    page: int | None,
+    source: str,
+    origin: Literal["文本", "OCR", "视觉"] = "文本",
+) -> int:
     """按标题行把一段文本切分为章节片段，返回写入的字符数"""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     heading, level = "", 0
@@ -244,12 +269,14 @@ def _add_text_sections(document: ReportDocument, text: str, page: int | None, so
         candidate = _heading_level(line)
         if candidate:
             if heading or buffer:
-                _add_section(document, heading, level, page, "\n".join(buffer), source)
+                _add_section(
+                    document, heading, level, page, "\n".join(buffer), source, origin=origin
+                )
             heading, level, buffer = line, candidate, []
         else:
             buffer.append(line)
     if heading or buffer:
-        _add_section(document, heading, level, page, "\n".join(buffer), source)
+        _add_section(document, heading, level, page, "\n".join(buffer), source, origin=origin)
     return len(text)
 
 
@@ -284,6 +311,7 @@ def _parse_pdf(filename: str, content: bytes, ocr: OcrEngine | None = None) -> R
                 text = ""
             text = _sanitize(text).strip()
             source = f"第 {page_number} 页"
+            page_origin: Literal["文本", "OCR", "视觉"] = "文本"
             if not text and ocr is not None:
                 try:
                     result = ocr(filename, content, page_number)
@@ -298,11 +326,14 @@ def _parse_pdf(filename: str, content: bytes, ocr: OcrEngine | None = None) -> R
                         ocr_pages += 1
                         ocr_engines.add(engine)
                         source = f"第 {page_number} 页（OCR · {engine}）"
+                        page_origin = "OCR"
                         _add_issue(document, f"第 {page_number} 页使用 OCR（{engine}），请人工核对")
             if not text:
                 blank_pages += 1
                 continue
-            total_chars += _add_text_sections(document, text, page_number, source)
+            total_chars += _add_text_sections(
+                document, text, page_number, source, origin=page_origin
+            )
             if len(document.tables) < MAX_TABLES:
                 try:
                     tables = page.extract_tables()
@@ -663,37 +694,81 @@ def _parse_xlsx(filename: str, content: bytes) -> ReportDocument:
     return document
 
 
-def _parse_image(filename: str, content: bytes, ocr: OcrEngine | None = None) -> ReportDocument:
+def _parse_image(
+    filename: str,
+    content: bytes,
+    ocr: OcrEngine | None = None,
+    vision: VisionEngine | None = None,
+) -> ReportDocument:
     document = ReportDocument(
         filename=filename, kind="image", status="需人工补录", method="图像原件"
     )
     document.pages = 1
-    if ocr is None:
-        document.issues.append("图片未配置 OCR 引擎，需 OCR 或人工补录")
-        return document
-    try:
-        result = ocr(filename, content, None)
-    except Exception as exc:  # noqa: BLE001
-        document.issues.append(f"图片 OCR 失败：{exc}")
-        return document
-    engine = result.engine or "本地 OCR"
-    for issue in result.issues:
-        _add_issue(document, issue)
-    text = _sanitize(result.text).strip()
-    document.method = f"OCR（{engine}）"
-    if not text:
-        document.issues.append("OCR 未识别到文本，需人工补录")
-        return document
-    document.status = "部分解析"
-    _add_issue(document, f"图片使用 OCR（{engine}），请人工核对")
-    _add_text_sections(document, text, 1, f"图片第 1 页（OCR · {engine}）")
+    ocr_text = ""
+    methods: list[str] = []
+    if ocr is not None:
+        try:
+            result = ocr(filename, content, None)
+        except Exception as exc:  # noqa: BLE001
+            document.issues.append(f"图片 OCR 失败：{exc}")
+        else:
+            engine = result.engine or "本地 OCR"
+            for issue in result.issues:
+                _add_issue(document, issue)
+            ocr_text = _sanitize(result.text).strip()
+            if ocr_text:
+                methods.append(f"OCR（{engine}）")
+                _add_issue(document, f"图片使用 OCR（{engine}），请人工核对")
+                _add_text_sections(
+                    document, ocr_text, 1, f"图片第 1 页（OCR · {engine}）", origin="OCR"
+                )
+            else:
+                document.issues.append("OCR 未识别到文本")
+    if vision is not None:
+        try:
+            observation = vision(filename, content, ocr_text)
+        except Exception as exc:  # noqa: BLE001
+            document.issues.append(f"图片视觉模型失败：{exc}")
+        else:
+            model = observation.engine or observation.model or "本地视觉模型"
+            for issue in observation.issues:
+                _add_issue(document, issue)
+            text = _sanitize(observation.text).strip()
+            if text:
+                methods.append(f"视觉（{model}）")
+                _add_issue(document, f"图片使用视觉模型（{model}），请人工核对")
+                _add_section(
+                    document,
+                    "视觉观察",
+                    0,
+                    1,
+                    text,
+                    f"图片第 1 页（视觉模型 · {model}）",
+                    origin="视觉",
+                )
+            else:
+                document.issues.append("视觉模型未返回图像描述，需人工补录")
+    if methods:
+        document.method = " + ".join(methods)
+    if document.sections:
+        document.status = "部分解析"
+    elif not document.issues:
+        document.issues.append("图片未配置 OCR 与视觉模型引擎，需人工补录")
+    elif ocr is None and vision is None:
+        document.issues.append("图片未配置 OCR 与视觉模型引擎，需 OCR 或人工补录")
     return document
 
 
-def parse_document(filename: str, content: bytes, ocr: OcrEngine | None = None) -> ReportDocument:
+def parse_document(
+    filename: str,
+    content: bytes,
+    ocr: OcrEngine | None = None,
+    vision: VisionEngine | None = None,
+) -> ReportDocument:
     """按扩展名解析报告文件。格式不支持时抛出 ValueError，解析失败写入文档状态
 
-    OCR 引擎为可选回调，仅用于图片和扫描 PDF 无文本层页面；未提供时保留“需人工补录”
+    OCR 引擎为可选回调，仅用于图片和扫描 PDF 无文本层页面；视觉模型只处理图片并产生待核对描述；
+    未提供时保留“需人工补录”
     """
     name = Path(filename or "未命名").name[:256]
     suffix = Path(name).suffix.lower()
@@ -714,7 +789,7 @@ def parse_document(filename: str, content: bytes, ocr: OcrEngine | None = None) 
         elif kind == "csv":
             document = _parse_csv(name, content)
         elif kind == "image":
-            document = _parse_image(name, content, ocr)
+            document = _parse_image(name, content, ocr, vision)
         else:
             document = _parse_xlsx(name, content)
     except Exception as exc:  # noqa: BLE001

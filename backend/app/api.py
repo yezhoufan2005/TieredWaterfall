@@ -21,7 +21,14 @@ from xlrd.compdoc import CompDocError
 from .assist import STRICT_RULES, Skip, allowed_paths
 from .assist import preview as outbound
 from .catalog import CATALOG, REFERENCES
-from .documents import MAX_DOCUMENT_BYTES, SUFFIX_KIND, OcrEngine, ParseJob, parse_document
+from .documents import (
+    MAX_DOCUMENT_BYTES,
+    SUFFIX_KIND,
+    OcrEngine,
+    ParseJob,
+    VisionEngine,
+    parse_document,
+)
 from .domain import (
     CELL_TEXT,
     Candidate,
@@ -66,6 +73,7 @@ from .reporting import (
 from .runner import Runner, budget_left, current, start_of_day
 from .store import CallRecord, Conflict, RunState, Store, Task, TaskSummary
 from .suggestions import PROMPT_VERSION, ModelSettings
+from .vision import load_vision, vision_for
 from .workbooks import (
     MAX_BYTES,
     MAX_ROWS,
@@ -184,6 +192,7 @@ def create_app(
     model: bool = True,
     tendencies_path: Path | None = None,
     ocr: OcrEngine | None = None,
+    vision: VisionEngine | None = None,
     parse_timeout: int = 120,
     parse_workers: int = 2,
 ) -> FastAPI:
@@ -197,8 +206,14 @@ def create_app(
         )
         app.state.store = Store(database)
         app.state.runner = Runner(app.state.store, load_config() if model else None)
+        vision_engine = vision if vision is not None else (load_vision() if model else None)
+        app.state.vision = vision_engine
         app.state.parse_queue = ParseQueue(
-            app.state.store, ocr, max_workers=parse_workers, timeout_seconds=parse_timeout
+            app.state.store,
+            ocr,
+            vision=vision_engine,
+            max_workers=parse_workers,
+            timeout_seconds=parse_timeout,
         )
         try:
             yield
@@ -385,7 +400,14 @@ def create_app(
             app.state.parse_queue.submit(job, content)
             response.status_code = 202
             return get_report(report_id)
-        document = parse_document(filename, content, ocr)
+        if app.state.store.get_report(report_id) is None:
+            raise HTTPException(404, "报告不存在")
+        document = parse_document(
+            filename,
+            content,
+            ocr,
+            vision_for(app.state.store, report_id, app.state.vision),
+        )
         try:
             return app.state.store.add_report_document(report_id, document)
         except LookupError as exc:

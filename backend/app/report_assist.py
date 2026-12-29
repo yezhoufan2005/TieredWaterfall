@@ -47,6 +47,7 @@ REPORT_STRICT_RULES = (
     "章节只发送标题、页码和正文前 300 字",
     "表格只发送表名、表头和前 2 行",
     "字段只发送业务术语、分类路径、级别和状态，不发送字段描述",
+    "不发送原始图片、OCR 原文或视觉模型生成的图片描述",
     "模型只提出候选和解释，不直接修改报告级别",
 )
 
@@ -134,9 +135,20 @@ def _metadata_text(report: Report, settings: ModelSettings) -> str:
 def report_evidence(report: Report, rows, settings: ModelSettings) -> dict[str, str]:
     """按外发模式组装报告证据。没有可外发的章节或表格时跳过模型调用"""
     strict = settings.disclosure == "严格"
-    has_sections = bool(report.documents and any(doc.sections for doc in report.documents))
+    has_sections = bool(
+        report.documents
+        and any(
+            any(not (strict and section.origin in {"OCR", "视觉"}) for section in doc.sections)
+            for doc in report.documents
+            if doc.sections
+        )
+    )
     has_tables = bool(report.documents and any(doc.tables for doc in report.documents))
     if not has_sections and not has_tables:
+        if strict and any(doc.sections for doc in report.documents):
+            raise Skip(
+                "严格模式不发送 OCR 原文或视觉模型生成的图片描述，且没有其他可外发章节或表格"
+            )
         raise Skip("没有可外发的报告章节或表格，请先上传报告原文或结构化清单")
     evidence: dict[str, str] = {"M": f"报告元数据：{_metadata_text(report, settings)}"}
     section_chars = STRICT_SECTION_CHARS if strict else LENIENT_SECTION_CHARS
@@ -145,6 +157,8 @@ def report_evidence(report: Report, rows, settings: ModelSettings) -> dict[str, 
     table_index = 0
     for document in report.documents:
         for section in document.sections[:MAX_SECTIONS]:
+            if strict and section.origin in {"OCR", "视觉"}:
+                continue
             section_index += 1
             if section_index > MAX_SECTIONS:
                 break
