@@ -11,6 +11,7 @@ import {
 import { ContextDialog, CreateReportDialog, ReviewDialog } from './reports/ReportDialogs'
 import { ReportAssistDialog } from './reports/ReportAssist'
 import { ReportDetail } from './reports/ReportDetail'
+import { ReportGuide, reportGuideSteps } from './reports/ReportGuide'
 import { ReportRulesPanel, RulesDialog } from './reports/ReportRules'
 import type { ReportDialog } from './reports/shared'
 
@@ -43,6 +44,10 @@ export function Reports({ taskId, reportId }: { taskId?: number; reportId?: numb
   const [typeFilter, setTypeFilter] = useState('全部类型')
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('全部时间')
   const [query, setQuery] = useState('')
+  const [guide, setGuide] = useState<number | null>(() => {
+    const step = new URLSearchParams(location.search).get('guide')
+    return step === null ? null : Math.min(reportGuideSteps.length - 1, Math.max(0, Number(step) || 0))
+  })
   const [clock, setClock] = useState(0)
   const [toast, context] = message.useMessage()
   const lastParsing = useRef<number>(0)
@@ -75,9 +80,12 @@ export function Reports({ taskId, reportId }: { taskId?: number; reportId?: numb
 
   useEffect(() => {
     if (!selected) return
-    const query = activeTaskId ? `?task=${activeTaskId}` : ''
-    history.replaceState(null, '', `/reports/${selected.id}${query}`)
-  }, [selected, activeTaskId])
+    const params = new URLSearchParams()
+    if (activeTaskId) params.set('task', String(activeTaskId))
+    if (guide !== null && selected.demo) params.set('guide', String(guide))
+    const query = params.toString()
+    history.replaceState(null, '', `/reports/${selected.id}${query ? `?${query}` : ''}`)
+  }, [selected, activeTaskId, guide])
 
   const selectedId = selected?.id
   const selectedVersion = selected?.version
@@ -159,7 +167,11 @@ export function Reports({ taskId, reportId }: { taskId?: number; reportId?: numb
 
   async function choose(id: number) {
     setBusy(true)
-    try { setSelected(await getReport(id)) } catch (e) {
+    try {
+      const next = await getReport(id)
+      setSelected(next)
+      if (!next.demo) setGuide(null)
+    } catch (e) {
       toast.error(e instanceof Error ? e.message : '报告加载失败')
     } finally { setBusy(false) }
   }
@@ -213,7 +225,7 @@ export function Reports({ taskId, reportId }: { taskId?: number; reportId?: numb
   }
   const filtered = statusFilter !== '全部状态' || typeFilter !== '全部类型' || timeFilter !== '全部时间' || needle.length > 0
 
-  return <AppShell route={selected ? { page: 'report', id: selected.id } : { page: 'reports' }} mode="SL/T 864 · 1 至 5 级">
+  return <AppShell route={selected ? { page: 'report', id: selected.id } : { page: 'reports' }} mode={selected?.demo ? '演示目录 · 合成样例' : 'SL/T 864 · 1 至 5 级'}>
     {context}
     <div className="page report-page">
     <div className="task">
@@ -225,6 +237,9 @@ export function Reports({ taskId, reportId }: { taskId?: number; reportId?: numb
         <Button type="primary" icon={<Plus size={15}/>} onClick={() => setDialog('create')}>新建报告</Button>
       </div>
     </div>
+    {selected?.demo && guide !== null && selected.conclusion && <ReportGuide report={selected} ruleDiff={ruleDiff} step={guide}
+      go={delta => setGuide(current => current === null ? 0 : Math.min(reportGuideSteps.length - 1, Math.max(0, current + delta)))}
+      reset={() => setGuide(0)} exit={() => setGuide(null)} open={setDialog}/>}
     <main>
       <div className="workspace report-list">
         <div className="tools report-tools">

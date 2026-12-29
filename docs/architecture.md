@@ -193,6 +193,10 @@ sequenceDiagram
 | `frontend/src/Dialogs.tsx` | 导入预览、人工复核与术语修正、批准与停用项目规则、标准与规则检索、历史任务 |
 | `frontend/src/Model.tsx` | 模型批量运行、设置、批量采纳、单条采纳、外发证据预览与调用记录回看 |
 | `frontend/src/Guide.tsx` | 6 步合成样例演示引导，说明由当前行判定结果生成 |
+| `frontend/src/presentation.ts` | 投屏模式切换：放大引导文案并尝试全屏，偏好存本机浏览器 |
+| `frontend/src/pages/` | 产品化页面：首页、字段任务列表、字段工作台、标准与规则、模型与评估、任务历史、演示模式 |
+| `frontend/src/reports/` | 报告工作台拆分：对话框、详情面板、报告规则、模型辅助和报告演示引导 |
+| `frontend/src/evaluation.tsx` | 本地评估摘要卡片与模型评估中心摘要面板，只读展示指标摘要 |
 | `frontend/src/api.ts` | OpenAPI 类型客户端封装，类型来自 `schema.d.ts` |
 | `frontend/src/csv.ts` | CSV 解析与导出 |
 | `frontend/src/samples.ts` | 12 条合成样例字段 |
