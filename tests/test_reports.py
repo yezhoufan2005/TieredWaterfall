@@ -469,3 +469,162 @@ def test_report_template_snapshot_hints_and_no_auto_fill(client):
         },
     )
     assert bad.status_code == 422
+
+
+def rule_request(**overrides):
+    base = {
+        "name": "跨业务共享规则",
+        "factor": "其他",
+        "match": "跨业务共享",
+        "effect": "提级",
+        "reason": "跨业务共享场景需核对",
+        "standard": "SL/T 864—2026 第 6.4 节 a)",
+        "approver": "示例审批人",
+        "origin": "合成报告评审",
+        "demo": True,
+    }
+    base.update(overrides)
+    return base
+
+
+def test_report_rule_impact_preview_does_not_modify_reports(client):
+    report = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        context=[{"kind": "其他", "value": "跨业务共享", "source": "报告说明"}],
+    )
+    preview = client.post("/api/report-rules/preview", json=rule_request())
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["matchedCount"] == 1
+    assert body["matchedReports"][0]["id"] == report["id"]
+    assert body["matchedReports"][0]["grade"] == 3
+    assert body["conflicts"] == []
+    assert client.get("/api/report-rules", params={"demo": True}).json() == []
+    unchanged = client.get(f"/api/reports/{report['id']}").json()
+    assert unchanged["conclusion"]["grade"] == 3 and unchanged["rules"] == []
+
+    created = client.post("/api/report-rules", json=rule_request(name="提级规则", effect="提级"))
+    assert created.status_code == 201, created.text
+    conflict = client.post(
+        "/api/report-rules/preview", json=rule_request(name="转复核规则", effect="转复核")
+    ).json()
+    assert conflict["matchedCount"] == 1
+    assert [item["id"] for item in conflict["conflicts"]] == [created.json()["id"]]
+
+
+def test_report_rule_diff_previews_current_rules_without_changing_snapshot(client):
+    created = client.post("/api/report-rules", json=rule_request())
+    assert created.status_code == 201, created.text
+    rule = created.json()
+    report = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        context=[{"kind": "其他", "value": "跨业务共享", "source": "报告说明"}],
+    )
+    assert report["conclusion"]["grade"] == 4
+    unchanged = client.get(f"/api/reports/{report['id']}/rule-diff").json()
+    assert unchanged["diff"]["changed"] is False
+    assert unchanged["preview"]["changedGrade"] is False
+    assert unchanged["preview"]["grade"] == 4
+
+    disabled = client.post(
+        f"/api/report-rules/{rule['id']}/disable",
+        json={"by": "示例管理员", "reason": "场景调整后停用"},
+    )
+    assert disabled.status_code == 200, disabled.text
+    added = client.post(
+        "/api/report-rules",
+        json=rule_request(name="转复核规则", effect="转复核", reason="命中后转人工复核"),
+    )
+    assert added.status_code == 201, added.text
+    new_rule = added.json()
+
+    diff = client.get(f"/api/reports/{report['id']}/rule-diff").json()
+    assert diff["diff"]["changed"] is True
+    assert [item["id"] for item in diff["diff"]["removed"]] == [rule["id"]]
+    assert [item["id"] for item in diff["diff"]["added"]] == [new_rule["id"]]
+    assert diff["preview"]["changedGrade"] is True
+    assert diff["preview"]["grade"] == 3
+    assert diff["preview"]["changedStatus"] is True
+    assert diff["preview"]["status"] == "待复核"
+    assert "不修改报告规则快照" in diff["note"]
+
+    # 已有快照、版本号和复核历史不受预评估影响
+    after = client.get(f"/api/reports/{report['id']}").json()
+    assert after["version"] == report["version"]
+    assert after["rulesVersion"] == report["rulesVersion"] == "report-v1+r1"
+    assert [item["id"] for item in after["rules"]] == [rule["id"]]
+    assert after["conclusion"]["grade"] == 4
+    assert after["history"] == report["history"]
+
+    exported = client.get(f"/api/reports/{report['id']}/export")
+    assert exported.status_code == 200
+    summary = load_workbook(BytesIO(exported.content))["报告结论"]
+    rows = list(summary.iter_rows(values_only=True))
+    values = {cell for row in rows for cell in row if isinstance(cell, str)}
+    assert "规则版本差异" in values
+    assert "按当前规则预评估级别" in values
+    assert "预评估不修改报告规则快照、复核历史和版本号" in values
+    assert any(row[0] == "调整规则" and "冲突细分" in row for row in rows)
+
+
+def test_r6_rule_conflict_subtypes_and_informational_rule(client):
+    base = rule_request()
+    for name, effect in [("提级规则", "提级"), ("转复核规则", "转复核")]:
+        response = client.post("/api/report-rules", json={**base, "name": name, "effect": effect})
+        assert response.status_code == 201, response.text
+    report = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        context=[{"kind": "其他", "value": "跨业务共享", "source": "报告说明"}],
+    )
+    conflict = next(item for item in report["conclusion"]["adjustments"] if item["ruleId"] == "R6")
+    assert conflict["conflictKind"] == "提级冲突"
+    assert conflict["title"] == "提级规则冲突"
+    assert "提级规则与转复核规则同时命中" in conflict["reason"]
+
+    # 转复核与说明规则同时命中时归为转复核冲突，说明规则仍单独记录
+    for rule in client.get("/api/report-rules", params={"demo": True}).json():
+        if rule["effect"] == "提级":
+            client.post(
+                f"/api/report-rules/{rule['id']}/disable",
+                json={"by": "示例管理员", "reason": "切换冲突组合"},
+            )
+    note = client.post(
+        "/api/report-rules",
+        json={**base, "name": "说明规则", "effect": "说明", "reason": "仅记录说明"},
+    )
+    assert note.status_code == 201, note.text
+    second = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        context=[{"kind": "其他", "value": "跨业务共享", "source": "报告说明"}],
+    )
+    conflict2 = next(item for item in second["conclusion"]["adjustments"] if item["ruleId"] == "R6")
+    assert conflict2["conflictKind"] == "转复核冲突"
+    assert conflict2["title"] == "转复核规则冲突"
+    assert any(
+        item["effect"] == "说明" and item["conflictKind"] == "说明规则"
+        for item in second["conclusion"]["adjustments"]
+    )
+
+    # 仅命中说明规则时不产生 R6 冲突，也不自动改级或转复核
+    for rule in client.get("/api/report-rules", params={"demo": True}).json():
+        if rule["effect"] == "转复核":
+            client.post(
+                f"/api/report-rules/{rule['id']}/disable",
+                json={"by": "示例管理员", "reason": "仅保留说明规则"},
+            )
+    third = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        context=[{"kind": "其他", "value": "跨业务共享", "source": "报告说明"}],
+    )
+    assert not any(item["ruleId"] == "R6" for item in third["conclusion"]["adjustments"])
+    assert third["conclusion"]["status"] == "已匹配"
+    assert third["conclusion"]["grade"] == 3
+    assert any(
+        item["effect"] == "说明" and item["conflictKind"] == "说明规则"
+        for item in third["conclusion"]["adjustments"]
+    )

@@ -58,7 +58,7 @@ flowchart LR
 - 后端：FastAPI、Pydantic 2、SQLAlchemy 2、Alembic、openpyxl/xlrd 处理工作簿。
 - 存储：SQLite 默认 `.local/tasks.sqlite3`，容器内挂载 `/data` 卷。
 - 离线边界：领域逻辑不依赖 HTTP、存储或模型 SDK；文件、存储和模型通过窄接口接入。
-- 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段或上下文变化后原报告复核失效。报告创建时冻结报告级项目规则快照，之后新增或停用规则不影响已建报告。报告类型模板位于 [report_templates.py](../backend/app/report_templates.py)，只提供元数据、上下文、章节和表格缺失项提示，随报告冻结快照和版本，不替代规则、不自动补齐。报告原文解析位于 [documents.py](../backend/app/documents.py)，解析结果保留页码、章节、表格和来源位置，不保存原文件；后台解析队列位于 [report_parse.py](../backend/app/report_parse.py)，支持排队/解析中/已完成/失败/已中断状态、并发限制、超时和重试，服务重启时未完成任务标记为已中断；报告模型辅助位于 [report_assist.py](../backend/app/report_assist.py)，只从已解析内容抽取候选并校验引用，人工采纳后才写入元数据并由规则重新推导；可选本地视觉模型适配位于 [vision.py](../backend/app/vision.py)，仅对图片生成 `origin=视觉` 的待核对描述，严格模式在解析和外发阶段都跳过视觉内容
+- 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段或上下文变化后原报告复核失效。报告创建时冻结报告级项目规则快照，之后新增或停用规则不影响已建报告；`GET /api/reports/{id}/rule-diff` 只读比较冻结快照与当前活跃规则并按当前规则预评估，`POST /api/report-rules/preview` 只读评估候选规则对同演示/真实分区现有报告的命中与冲突，均不修改快照、复核历史或版本号；R6 多条规则冲突细分为“提级冲突”“转复核冲突”，说明规则标为“说明规则”。报告类型模板位于 [report_templates.py](../backend/app/report_templates.py)，只提供元数据、上下文、章节和表格缺失项提示，随报告冻结快照和版本，不替代规则、不自动补齐。报告原文解析位于 [documents.py](../backend/app/documents.py)，解析结果保留页码、章节、表格和来源位置，不保存原文件；后台解析队列位于 [report_parse.py](../backend/app/report_parse.py)，支持排队/解析中/已完成/失败/已中断状态、并发限制、超时和重试，服务重启时未完成任务标记为已中断；报告模型辅助位于 [report_assist.py](../backend/app/report_assist.py)，只从已解析内容抽取候选并校验引用，人工采纳后才写入元数据并由规则重新推导；可选本地视觉模型适配位于 [vision.py](../backend/app/vision.py)，仅对图片生成 `origin=视觉` 的待核对描述，严格模式在解析和外发阶段都跳过视觉内容
 
 ## 两阶段判定与状态
 
@@ -139,7 +139,8 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | 模型建议 | `GET /api/model`、`PUT /api/model/settings`、`GET/POST/DELETE /api/tasks/{id}/model`、`GET /api/tasks/{id}/model/usage`、`POST /api/tasks/{id}/rows/{row}/adopt`、`POST /api/tasks/{id}/adopt`、`GET /api/tasks/{id}/rows/{row}/calls`、`GET /api/tasks/{id}/rows/{row}/outbound` |
 | 导出 | `GET /api/tasks/{id}/export` |
 | 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
-| 报告级项目规则 | `GET /api/report-rules`、`POST /api/report-rules`、`POST /api/report-rules/{id}/disable` |
+| 报告级项目规则 | `GET /api/report-rules`、`POST /api/report-rules`、`POST /api/report-rules/{id}/disable`、`POST /api/report-rules/preview`（影响预评估，不写入） |
+| 规则版本差异 | `GET /api/reports/{id}/rule-diff`（冻结快照与当前活跃规则差异及预评估，不修改报告） |
 | 报告模板 | `GET /api/report-templates`（模板目录）；`POST /api/reports` 可传 `templateId` 冻结模板快照 |
 | 报告文档 | `POST /api/reports/{id}/documents`（PDF、DOCX、HTML、JSON、CSV、XLSX、PNG/JPG；OCR 为可选回调；`background=true` 返回 202 排队）；`GET /api/reports/{id}/parse-jobs`；`POST /api/reports/{id}/parse-jobs/{job_id}/retry` |
 | 报告模型辅助 | `GET/POST /api/reports/{id}/model`、`GET /api/reports/{id}/model/outbound`、`GET /api/reports/{id}/model/calls`、`POST /api/reports/{id}/model/adopt` |

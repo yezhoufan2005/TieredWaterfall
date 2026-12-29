@@ -144,6 +144,125 @@ class ReportRuleDisableRequest(BaseModel):
     reason: Required
 
 
+class RuleDiff(BaseModel):
+    """报告冻结规则快照与当前生效规则的差异"""
+
+    frozenVersion: str
+    currentVersion: str
+    added: list[ReportRule] = Field(default_factory=list)
+    removed: list[ReportRule] = Field(default_factory=list)
+    unchanged: list[ReportRule] = Field(default_factory=list)
+    changed: bool = False
+
+
+class RulePreview(BaseModel):
+    """按当前生效规则重新推导的报告结论预评估，不写入报告"""
+
+    grade: int | None = None
+    status: ReportStatus
+    path: str = ""
+    changedGrade: bool = False
+    changedStatus: bool = False
+
+
+class RuleDiffState(BaseModel):
+    diff: RuleDiff
+    preview: RulePreview
+    note: str = "预评估按当前生效规则重新推导，不修改报告规则快照、复核历史和版本号"
+
+
+class RuleImpactReport(BaseModel):
+    id: int
+    name: str
+    status: str
+    grade: int | None = None
+    path: str = ""
+    demo: bool = False
+
+
+class RuleImpact(BaseModel):
+    """新规则对现有报告的潜在影响预评估，不修改已有报告"""
+
+    factor: ReportRuleFactor
+    match: str
+    effect: ReportRuleEffect
+    demo: bool
+    matchedReports: list[RuleImpactReport] = Field(default_factory=list)
+    matchedCount: int = 0
+    conflicts: list[ReportRule] = Field(default_factory=list)
+    note: str = (
+        "规则只影响之后新建的报告；预评估仅按现有报告上下文计算潜在命中，不修改规则快照和复核历史"
+    )
+
+
+def _rule_signature(rule: ReportRule) -> tuple:
+    return (
+        rule.name,
+        rule.factor,
+        rule.match,
+        rule.effect,
+        rule.reason,
+        rule.standard,
+        rule.approver,
+        rule.origin,
+        rule.demo,
+    )
+
+
+def diff_report_rules(
+    frozen: list[ReportRule] | tuple[ReportRule, ...],
+    current: list[ReportRule] | tuple[ReportRule, ...],
+    frozen_version: str,
+    current_version: str,
+) -> RuleDiff:
+    frozen_by_id = {rule.id: rule for rule in frozen}
+    current_by_id = {rule.id: rule for rule in current}
+    added = [rule for rule in current if rule.id not in frozen_by_id]
+    unchanged = [
+        rule
+        for rule in current
+        if rule.id in frozen_by_id
+        and _rule_signature(rule) == _rule_signature(frozen_by_id[rule.id])
+    ]
+    removed = []
+    for rule in frozen:
+        if rule.id not in current_by_id or _rule_signature(rule) != _rule_signature(
+            current_by_id[rule.id]
+        ):
+            removed.append(rule)
+    added.sort(key=lambda item: item.id)
+    removed.sort(key=lambda item: item.id)
+    unchanged.sort(key=lambda item: item.id)
+    return RuleDiff(
+        frozenVersion=frozen_version,
+        currentVersion=current_version,
+        added=added,
+        removed=removed,
+        unchanged=unchanged,
+        changed=bool(added or removed),
+    )
+
+
+def rule_matches_report(rule: ReportRule, report: "Report") -> bool:
+    items = list(report.metadata.context) + _scene_context(report.metadata)
+    associations = [f"{item.kind} {item.description}" for item in report.metadata.associations]
+    return rule.disabledAt is None and _rule_matches(rule, items, associations)
+
+
+def rule_conflicts(
+    rule: ReportRule, existing: list[ReportRule] | tuple[ReportRule, ...]
+) -> list[ReportRule]:
+    match = rule.match.strip()
+    return [
+        item
+        for item in existing
+        if item.disabledAt is None
+        and item.factor == rule.factor
+        and item.effect != rule.effect
+        and (match in item.match or item.match in match)
+    ]
+
+
 class Evidence(BaseModel):
     kind: EvidenceKind
     ref: str
@@ -162,6 +281,8 @@ class Adjustment(BaseModel):
     reason: str
     standard: str
     evidence: list[Evidence] = Field(default_factory=list)
+    # R6 冲突细分：提级冲突、转复核冲突；普通规则调整和说明规则为空
+    conflictKind: Literal["提级冲突", "转复核冲突", "说明规则"] | None = None
 
 
 class ReportConclusion(BaseModel):
@@ -562,16 +683,27 @@ def conclude(
         if len(effects) > 1:
             needs_review = True
             gaps.append("多条报告级项目规则效果冲突，需人工复核")
+            if "提级" in effects:
+                conflict_kind = "提级冲突"
+                conflicting = "、".join(sorted(effects - {"提级"}))
+                title = "提级规则冲突"
+                detail = f"提级规则与{conflicting}规则同时命中"
+            else:
+                conflict_kind = "转复核冲突"
+                conflicting = "、".join(sorted(effects - {"转复核"}))
+                title = "转复核规则冲突"
+                detail = f"转复核规则与{conflicting}规则同时命中"
             adjustments.append(
                 Adjustment(
                     ruleId="R6",
-                    title="规则冲突",
+                    title=title,
                     effect="转复核",
                     fromGrade=baseline_grade,
                     toGrade=current_grade,
-                    reason="多条报告级项目规则同时命中且效果不一致",
+                    reason=detail,
                     standard="SL/T 864—2026 第 7 章审核流程",
                     evidence=[rule.evidence() for rule in matched_rules],
+                    conflictKind=conflict_kind,
                 )
             )
         for rule in matched_rules:
@@ -618,6 +750,7 @@ def conclude(
                         reason=rule.reason,
                         standard=rule.standard or "人工批准的报告级项目规则",
                         evidence=[rule.evidence()],
+                        conflictKind="说明规则",
                     )
                 )
 
