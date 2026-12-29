@@ -4,7 +4,7 @@ import { ArrowLeft, Bot, CheckCheck, Download, FileText, History, PencilLine, Pl
 import {
   adoptReportCandidate, createReport, createReportRule, disableReportRule, getReport, getReportModel,
   listReportRules, listReports, listReportTemplates, listTasks, reportModelCalls, reportModelOutbound, reviewReport,
-  runReportModel, saveSettings, updateReportMetadata, uploadReportDocument,
+  retryReportParseJob, runReportModel, saveSettings, updateReportMetadata, uploadReportDocument,
   type ModelSettings, type Report, type ReportCallRecord, type ReportMetadata, type ReportModelState,
   type ReportRule, type ReportSummary, type ReportTemplate, type TaskSummary,
 } from './api'
@@ -543,6 +543,26 @@ export function Reports({ taskId }: { taskId: number }) {
     history.replaceState(null, '', `?${query}`)
   }, [selected])
 
+  const selectedId = selected?.id
+  const parsing = (selected?.parseJobs ?? []).some(job => job.status === '排队中' || job.status === '解析中')
+  useEffect(() => {
+    if (selectedId === undefined || !parsing) return
+    const id = selectedId
+    let cancelled = false
+    const timer = setInterval(async () => {
+      try {
+        const next = await getReport(id)
+        if (cancelled) return
+        setSelected(current => current?.id === id ? next : current)
+        const active = (next.parseJobs ?? []).some(job => job.status === '排队中' || job.status === '解析中')
+        if (!active) await refreshList(id)
+      } catch {
+        // 轮询失败时保留当前状态，下一次继续刷新
+      }
+    }, 1000)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [selectedId, parsing])
+
   async function uploadDocument(file: File | undefined) {
     if (!file || !selected) return
     setUploading(true)
@@ -550,11 +570,26 @@ export function Reports({ taskId }: { taskId: number }) {
       const updated = await uploadReportDocument(selected.id, file)
       setSelected(updated)
       await refreshList(updated.id)
-      toast.success('报告文件已解析，结论与证据已同步')
+      toast.success('报告文件已加入后台解析，完成后自动刷新')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '报告文件解析失败')
     } finally {
       setUploading(false)
+    }
+  }
+
+  async function retryJob(jobId: number) {
+    if (!selected) return
+    setBusy(true)
+    try {
+      const updated = await retryReportParseJob(selected.id, jobId)
+      setSelected(updated)
+      await refreshList(updated.id)
+      toast.success('解析任务已重新加入后台执行')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : '重试解析失败')
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -672,7 +707,7 @@ export function Reports({ taskId }: { taskId: number }) {
           </section>
           <section>
             <h4><FileText size={16}/>报告原文与结构</h4>
-            <p className="source">支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片；不保存原文件，解析结果保留页码、章节、表格与行号；扫描件和图片未配置 OCR 时标为需人工补录</p>
+            <p className="source">支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片；不保存原文件，解析结果保留页码、章节、表格与行号；长文件在后台解析，可继续操作；服务重启后未完成任务标为已中断；扫描件和图片未配置 OCR 时标为需人工补录</p>
             <div className="report-actions">
               <Button size="small" icon={<FileText size={14}/>} loading={uploading}
                 onClick={() => fileInput.current?.click()}>上传原文/清单</Button>
@@ -680,6 +715,17 @@ export function Reports({ taskId }: { taskId: number }) {
                 accept=".pdf,.docx,.html,.htm,.json,.csv,.xlsx,.png,.jpg,.jpeg"
                 onChange={e => { void uploadDocument(e.target.files?.[0]); e.target.value = '' }}/>
             </div>
+            {(selected.parseJobs ?? []).length > 0 && <div className="parse-jobs">
+              <p className="source">后台解析任务</p>
+              {(selected.parseJobs ?? []).slice(0, 5).map(job => <div className="entry document-entry" key={`job-${job.id}`}>
+                <strong>#{job.id} {job.filename} · {job.status}{job.documentStatus ? `（${job.documentStatus}）` : ''}</strong>
+                <p>第 {job.attempts} 次解析{job.timeoutSeconds ? ` · 超时限制 ${job.timeoutSeconds} 秒` : ''}{job.durationMs != null ? ` · 耗时 ${(job.durationMs / 1000).toFixed(1)} 秒` : ''}</p>
+                {job.message && <p className="notice">{job.message}</p>}
+                {job.retryable && <div className="report-actions">
+                  <Button size="small" loading={busy} onClick={() => void retryJob(job.id)}>重试解析</Button>
+                </div>}
+              </div>)}
+            </div>}
             {(selected.documents ?? []).length === 0 ? <p className="muted">尚未上传报告原文或结构化清单</p> :
               (selected.documents ?? []).map(doc => <div className="entry document-entry" key={doc.id}>
                 <strong>{doc.filename} · {doc.kind.toUpperCase()} · {doc.status}</strong>

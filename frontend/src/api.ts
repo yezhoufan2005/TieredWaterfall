@@ -31,6 +31,7 @@ export type ReportModelState = Schemas['ReportModelState']
 export type ReportCallRecord = Schemas['ReportCallRecord']
 export type ReportAdoptRequest = Schemas['ReportAdoptRequest']
 export type ReportTemplate = Schemas['ReportTemplate']
+export type ParseJob = Schemas['ParseJob']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -173,13 +174,19 @@ export async function reviewReport(report_id: number, body: ReportReview): Promi
 
 export async function uploadReportDocument(report_id: number, file: File): Promise<Report> {
   return unwrap(await api.POST('/api/reports/{report_id}/documents', {
-    params: { path: { report_id } },
+    params: { path: { report_id }, query: { background: true } },
     body: { file: file.name },
     bodySerializer: () => {
       const form = new FormData()
       form.append('file', file)
       return form
     },
+  }))
+}
+
+export async function retryReportParseJob(report_id: number, job_id: number): Promise<Report> {
+  return unwrap(await api.POST('/api/reports/{report_id}/parse-jobs/{job_id}/retry', {
+    params: { path: { report_id, job_id } },
   }))
 }
 

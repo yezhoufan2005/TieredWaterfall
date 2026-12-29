@@ -21,7 +21,7 @@ from xlrd.compdoc import CompDocError
 from .assist import STRICT_RULES, Skip, allowed_paths
 from .assist import preview as outbound
 from .catalog import CATALOG, REFERENCES
-from .documents import MAX_DOCUMENT_BYTES, SUFFIX_KIND, OcrEngine, parse_document
+from .documents import MAX_DOCUMENT_BYTES, SUFFIX_KIND, OcrEngine, ParseJob, parse_document
 from .domain import (
     CELL_TEXT,
     Candidate,
@@ -49,6 +49,7 @@ from .report_assist import (
     report_evidence,
     suggest_report,
 )
+from .report_parse import ParseQueue
 from .report_templates import REPORT_TEMPLATES
 from .reporting import (
     Report,
@@ -183,6 +184,8 @@ def create_app(
     model: bool = True,
     tendencies_path: Path | None = None,
     ocr: OcrEngine | None = None,
+    parse_timeout: int = 120,
+    parse_workers: int = 2,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -194,9 +197,13 @@ def create_app(
         )
         app.state.store = Store(database)
         app.state.runner = Runner(app.state.store, load_config() if model else None)
+        app.state.parse_queue = ParseQueue(
+            app.state.store, ocr, max_workers=parse_workers, timeout_seconds=parse_timeout
+        )
         try:
             yield
         finally:
+            app.state.parse_queue.shutdown()
             app.state.store.engine.dispose()
 
     app = FastAPI(title="TieredWaterfall", lifespan=lifespan)
@@ -349,8 +356,16 @@ def create_app(
             raise HTTPException(404, "报告不存在") from exc
 
     @app.post("/api/reports/{report_id}/documents", status_code=201)
-    def upload_report_document(report_id: int, file: UploadFile) -> Report:
-        """上传报告原文或结构化清单，解析后保留页码、章节、表格和来源位置"""
+    def upload_report_document(
+        report_id: int,
+        file: UploadFile,
+        response: Response,
+        background: bool = Query(default=False),
+    ) -> Report:
+        """上传报告原文或结构化清单，解析后保留页码、章节、表格和来源位置
+
+        background=true 时只排队并返回 202，由后台任务解析，避免长 PDF/OCR 阻塞请求
+        """
         suffix = Path(file.filename or "").suffix.lower()
         if suffix not in SUFFIX_KIND:
             raise HTTPException(415, "仅支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片")
@@ -359,11 +374,57 @@ def create_app(
             raise HTTPException(413, "文件超过 200 MB")
         if not content:
             raise HTTPException(422, "文件为空")
-        document = parse_document(file.filename or "未命名", content, ocr)
+        filename = Path(file.filename or "未命名").name[:256]
+        if background:
+            try:
+                job = app.state.store.create_parse_job(
+                    report_id, filename, SUFFIX_KIND[suffix], parse_timeout
+                )
+            except LookupError as exc:
+                raise HTTPException(404, "报告不存在") from exc
+            app.state.parse_queue.submit(job, content)
+            response.status_code = 202
+            return get_report(report_id)
+        document = parse_document(filename, content, ocr)
         try:
             return app.state.store.add_report_document(report_id, document)
         except LookupError as exc:
             raise HTTPException(404, "报告不存在") from exc
+
+    @app.get("/api/reports/{report_id}/parse-jobs")
+    def list_parse_jobs(report_id: int) -> list[ParseJob]:
+        report = app.state.store.get_report(report_id)
+        if report is None:
+            raise HTTPException(404, "报告不存在")
+        return report.parseJobs
+
+    @app.post("/api/reports/{report_id}/parse-jobs/{job_id}/retry")
+    def retry_parse_job(report_id: int, job_id: int, file: UploadFile | None = None) -> Report:
+        """重试失败或已中断的解析任务；未保留原文件时可同时重新上传"""
+        job = app.state.store.get_parse_job(job_id)
+        if job is None or job.reportId != report_id:
+            raise HTTPException(404, "解析任务不存在")
+        content: bytes | None = None
+        filename: str | None = None
+        kind = None
+        if file is not None:
+            suffix = Path(file.filename or "").suffix.lower()
+            if suffix not in SUFFIX_KIND:
+                raise HTTPException(415, "仅支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片")
+            content = file.file.read(MAX_DOCUMENT_BYTES + 1)
+            if len(content) > MAX_DOCUMENT_BYTES:
+                raise HTTPException(413, "文件超过 200 MB")
+            if not content:
+                raise HTTPException(422, "文件为空")
+            filename = Path(file.filename or "未命名").name[:256]
+            kind = SUFFIX_KIND[suffix]
+        try:
+            app.state.parse_queue.retry(job_id, content, filename, kind)
+        except LookupError as exc:
+            raise HTTPException(404, "解析任务不存在") from exc
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return get_report(report_id)
 
     def report_budget_left(report_id: int) -> tuple[int | None, str]:
         settings = app.state.store.model_settings()
