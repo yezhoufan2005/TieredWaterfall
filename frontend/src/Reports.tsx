@@ -240,17 +240,17 @@ export function Reports({ taskId, reportId }: { taskId?: number; reportId?: numb
     {selected?.demo && guide !== null && selected.conclusion && <ReportGuide report={selected} ruleDiff={ruleDiff} step={guide}
       go={delta => setGuide(current => current === null ? 0 : Math.min(reportGuideSteps.length - 1, Math.max(0, current + delta)))}
       reset={() => setGuide(0)} exit={() => setGuide(null)} open={setDialog}/>}
-    <main>
+    <main className={reports.length === 0 ? 'report-empty' : undefined}>
       <div className="workspace report-list">
         <div className="tools report-tools">
           <div className="tools-row">
             <strong>报告列表</strong>
             <span className="muted">共 {reports.length} 份{filtered && ` · 匹配 ${visible.length} 份`}</span>
-            <div className="report-batch">
+            {reports.length > 0 && <div className="report-batch">
               <Button size="small" icon={<Download size={14}/>} disabled={!checked.length} loading={exporting}
                 onClick={() => void batchExport()}>批量导出所选{checked.length ? `（${checked.length}）` : ''}</Button>
               {checked.length > 0 && <Button size="small" type="link" onClick={() => setChecked([])}>清除选择</Button>}
-            </div>
+            </div>}
           </div>
           <div className="report-filters">
             <Input size="small" aria-label="搜索报告" placeholder="搜索报告名称、类型或路径" prefix={<Search size={14}/>}

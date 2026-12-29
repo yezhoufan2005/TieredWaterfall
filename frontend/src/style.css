@@ -17,6 +17,8 @@ button:focus-visible, .file-picker:focus-within, .term-input:focus-visible {
   outline: 2px solid var(--brand); outline-offset: 2px;
 }
 svg { flex-shrink: 0; }
+a { color: var(--brand); }
+a:hover { text-decoration: underline; }
 small { font-size: 12px; }
 .muted, small, dt { color: var(--muted); }
 .app { display: flex; flex-direction: column; height: 100dvh; min-height: 440px; }
@@ -325,7 +327,9 @@ section strong { font-weight: 500; }
 .table-wrap { overflow: auto; }
 .table-wrap table.records { min-width: 720px; }
 .status-list { grid-template-columns: 84px 1fr; margin-top: 4px; }
-.demo-card { display: grid; gap: 12px; max-width: 780px; }
+.demo-card { display: grid; gap: 12px; align-content: start; }
+.demo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.demo-card > .ant-btn { justify-self: start; }
 .demo-card > svg { color: var(--brand); }
 .demo-card h2 { font-size: 18px; }
 .demo-card ul { display: grid; gap: 7px; padding: 0; margin: 0; list-style: none; }
@@ -406,6 +410,7 @@ section strong { font-weight: 500; }
 @media (max-width: 720px) {
   .diff-grid, .eval-highlights { grid-template-columns: 1fr; }
   .report-filters .ant-input-affix-wrapper { width: 100%; }
+  .demo-grid { grid-template-columns: 1fr; }
 }
 
 /* 阶段 5：演示脚本与投屏模式 */
@@ -416,3 +421,11 @@ body.presenting .guide { padding: 16px 22px; }
 body.presenting .guide h2 { font-size: 20px; }
 body.presenting .guide p { font-size: 17px; line-height: 1.75; max-width: none; }
 body.presenting .guide-head small { font-size: 14px; }
+/* 走查修正：模型任务表操作列、规则目录列宽与报告空态 */
+.model-tasks th:last-child { width: 148px; }
+.model-tasks td:last-child { text-align: right; }
+.rules-page .preview table { min-width: 760px; }
+.rules-page .preview td:nth-child(4) { font-size: 12px; color: var(--muted); }
+.rules-page .catalog-tools { margin-top: 10px; }
+main.report-empty { grid-template-columns: minmax(0, 1fr); }
+main.report-empty .details { display: none; }

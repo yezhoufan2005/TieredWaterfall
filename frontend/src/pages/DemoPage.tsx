@@ -72,7 +72,7 @@ export function DemoPage() {
         </div>
       </div>
       {!features.demoMode ? <p className="notice">演示模式已通过功能开关关闭。已有演示任务仍可在字段分级中只读查看</p>
-        : <>
+        : <div className="demo-grid">
           <section className="card demo-card" aria-label="字段级演示">
             <Presentation size={30}/>
             <h2>字段级演示 · 五分钟答辩主线</h2>
@@ -89,7 +89,7 @@ export function DemoPage() {
             <p className="muted">演示报告使用演示目录和演示分区的报告规则，与真实任务和项目规则隔离；不依赖外网或模型，模型辅助只回看已存记录</p>
             <Button type="primary" icon={<FileText size={15}/>} loading={busy === 'report'} onClick={() => void startReport()}>开始报告演示</Button>
           </section>
-        </>}
+        </div>}
     </div>
   </AppShell>
 }

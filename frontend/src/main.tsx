@@ -41,7 +41,7 @@ function App() {
 
 createRoot(document.getElementById('root')!).render(<StrictMode>
   <ConfigProvider locale={zhCN} theme={{ token: {
-    colorPrimary: '#08796e', borderRadius: 6, controlHeight: 35,
+    colorPrimary: '#08796e', colorLink: '#08796e', borderRadius: 6, controlHeight: 35,
     fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif',
   } }}>
     <App/>
