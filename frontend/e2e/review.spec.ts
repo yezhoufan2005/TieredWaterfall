@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 test('新任务保持来源隔离，复核持久化，术语修改使旧级别失效', async ({ page }) => {
-  await page.goto('/')
+  await page.goto('/fields')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   await button('导入清单').click()
   await page.locator('input[type=file]').setInputFiles({
@@ -67,12 +67,10 @@ test('大清单分页、跨页键盘移动、待复核原因筛选与历史任�
 })
 
 test('演示引导逐步定位样例，快捷键复核后保留筛选并转到下一条，刷新恢复位置', async ({ page }) => {
-  await page.goto('/')
-  await page.getByRole('button', { name: '演示引导' }).click()
+  await page.goto('/demo')
+  await page.getByRole('button', { name: '开始字段演示' }).click()
   const guide = page.getByRole('region', { name: '演示引导' })
   const detail = page.getByRole('complementary', { name: '字段详情' })
-  // 重置样例总是新建任务，不受之前复核的样例影响
-  await guide.getByRole('button', { name: /重置样例/ }).click()
   await expect(page).toHaveURL(/guide=0/)
   await expect(guide).toContainText('1 / 6')
   await expect(detail.locator('h3')).toHaveText('ST_SED_R.S')

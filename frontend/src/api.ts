@@ -34,6 +34,8 @@ export type ReportCallRecord = Schemas['ReportCallRecord']
 export type ReportAdoptRequest = Schemas['ReportAdoptRequest']
 export type ReportTemplate = Schemas['ReportTemplate']
 export type ParseJob = Schemas['ParseJob']
+export type Features = Schemas['Features']
+export type Catalog = Schemas['Catalog']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -45,6 +47,14 @@ function unwrap<T>(response: { data?: T; error?: unknown; response: Response }):
   if (response.data !== undefined) return response.data
   const detail = (response.error as {detail?: unknown})?.detail
   throw new Error(typeof detail === 'string' ? detail : `请求失败（${response.response.status}），请检查输入或服务状态`)
+}
+
+export async function getFeatures(): Promise<Features> {
+  return unwrap(await api.GET('/api/features'))
+}
+
+export async function getCatalog(): Promise<Catalog> {
+  return unwrap(await api.GET('/api/catalog'))
 }
 
 export async function createTask(fields: Field[], name: string, tendencies = false): Promise<Task> {
@@ -63,6 +73,10 @@ export async function openTask(): Promise<Task> {
 
 export async function getTask(task_id: number): Promise<Task> {
   return unwrap(await api.GET('/api/tasks/{task_id}', { params: { path: { task_id } } }))
+}
+
+export async function getLatestTask(): Promise<Task | null> {
+  return unwrap(await api.GET('/api/tasks/latest'))
 }
 
 export async function getModel(): Promise<ModelStatus> {
@@ -123,8 +137,8 @@ export async function disableRule(rule_id: number, by: string, reason: string): 
   return unwrap(await api.POST('/api/rules/{rule_id}/disable', { params: { path: { rule_id } }, body: { by, reason } }))
 }
 
-export async function listTasks(): Promise<TaskSummary[]> {
-  return unwrap(await api.GET('/api/tasks', { params: { query: { limit: 30 } } }))
+export async function listTasks(limit = 30): Promise<TaskSummary[]> {
+  return unwrap(await api.GET('/api/tasks', { params: { query: { limit } } }))
 }
 
 export async function review(task_id: number, row_id: number, body: Review): Promise<RecordRow> {
