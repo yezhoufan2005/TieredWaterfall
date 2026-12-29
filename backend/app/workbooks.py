@@ -174,6 +174,12 @@ def export_report_excel(report, rows: list[RecordRow]) -> bytes:
     summary.append(["字段任务", report.taskId])
     summary.append(["目录版本", report.catalogVersion])
     summary.append(["规则版本", report.rulesVersion])
+    summary.append(
+        [
+            "报告类型模板",
+            f"{report.template.name}（{report.template.version}）" if report.template else None,
+        ]
+    )
     summary.append([])
     summary.append(["报告分类路径", report.conclusion.path or None])
     summary.append(["报告级别", report.conclusion.grade])
@@ -265,6 +271,10 @@ def export_report_excel(report, rows: list[RecordRow]) -> bytes:
     summary.append(["待确认缺口"])
     for gap in report.conclusion.gaps:
         summary.append([gap])
+    summary.append([])
+    summary.append(["模板缺失项提示", "类型", "说明"])
+    for hint in report.templateHints:
+        summary.append([hint.label, hint.kind, hint.message])
     summary.append([])
     summary.append(["复核历史", "决定", "路径", "级别", "依据", "复核人", "时间"])
     for item in report.history:

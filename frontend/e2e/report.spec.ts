@@ -15,7 +15,7 @@ test('报告工作台创建、上下文提级、复核、字段变化联动与�
   await page.getByRole('button', { name: '新建报告' }).first().click()
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('报告标题').fill('2024年示例水资源公报')
-  await dialog.getByLabel('报告类型').fill('年度水资源公报')
+  await dialog.getByLabel('报告类型', { exact: true }).fill('年度水资源公报')
   await dialog.getByRole('button', { name: '创建报告' }).click()
   await expect(detail).toContainText('报告级结论')
   await expect(detail).toContainText('3 级')

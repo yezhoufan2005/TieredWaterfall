@@ -56,7 +56,7 @@ flowchart LR
 - 后端：FastAPI、Pydantic 2、SQLAlchemy 2、Alembic、openpyxl/xlrd 处理工作簿。
 - 存储：SQLite 默认 `.local/tasks.sqlite3`，容器内挂载 `/data` 卷。
 - 离线边界：领域逻辑不依赖 HTTP、存储或模型 SDK；文件、存储和模型通过窄接口接入。
-- 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段或上下文变化后原报告复核失效。报告创建时冻结报告级项目规则快照，之后新增或停用规则不影响已建报告。报告原文解析位于 [documents.py](../backend/app/documents.py)，解析结果保留页码、章节、表格和来源位置，不保存原文件；报告模型辅助位于 [report_assist.py](../backend/app/report_assist.py)，只从已解析内容抽取候选并校验引用，人工采纳后才写入元数据并由规则重新推导
+- 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段或上下文变化后原报告复核失效。报告创建时冻结报告级项目规则快照，之后新增或停用规则不影响已建报告。报告类型模板位于 [report_templates.py](../backend/app/report_templates.py)，只提供元数据、上下文、章节和表格缺失项提示，随报告冻结快照和版本，不替代规则、不自动补齐。报告原文解析位于 [documents.py](../backend/app/documents.py)，解析结果保留页码、章节、表格和来源位置，不保存原文件；报告模型辅助位于 [report_assist.py](../backend/app/report_assist.py)，只从已解析内容抽取候选并校验引用，人工采纳后才写入元数据并由规则重新推导
 
 ## 两阶段判定与状态
 
@@ -137,6 +137,7 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | 导出 | `GET /api/tasks/{id}/export` |
 | 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
 | 报告级项目规则 | `GET /api/report-rules`、`POST /api/report-rules`、`POST /api/report-rules/{id}/disable` |
+| 报告模板 | `GET /api/report-templates`（模板目录）；`POST /api/reports` 可传 `templateId` 冻结模板快照 |
 | 报告文档 | `POST /api/reports/{id}/documents`（PDF、DOCX、HTML、JSON、CSV、XLSX、PNG/JPG；OCR 为可选回调） |
 | 报告模型辅助 | `GET/POST /api/reports/{id}/model`、`GET /api/reports/{id}/model/outbound`、`GET /api/reports/{id}/model/calls`、`POST /api/reports/{id}/model/adopt` |
 

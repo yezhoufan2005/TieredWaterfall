@@ -30,6 +30,7 @@ export type ReportRuleDisableRequest = Schemas['ReportRuleDisableRequest']
 export type ReportModelState = Schemas['ReportModelState']
 export type ReportCallRecord = Schemas['ReportCallRecord']
 export type ReportAdoptRequest = Schemas['ReportAdoptRequest']
+export type ReportTemplate = Schemas['ReportTemplate']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -150,6 +151,10 @@ export async function getReport(report_id: number): Promise<Report> {
 
 export async function createReport(body: ReportRequest): Promise<Report> {
   return unwrap(await api.POST('/api/reports', { body }))
+}
+
+export async function listReportTemplates(): Promise<ReportTemplate[]> {
+  return unwrap(await api.GET('/api/report-templates'))
 }
 
 export async function updateReportMetadata(
