@@ -200,7 +200,7 @@ function ProjectRules({ catalog }: { catalog: Task['catalog'] }) {
   </>
 }
 
-export function RuleCatalog({ catalog }: {catalog: Task['catalog']}) {
+export function RuleCatalog({ catalog, hideVersion }: {catalog: Task['catalog']; hideVersion?: boolean}) {
   const [view, setView] = useState('规则候选')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -236,7 +236,7 @@ export function RuleCatalog({ catalog }: {catalog: Task['catalog']}) {
   const matches = search ? entries.filter(row => row.some(cell => normalize(cell).includes(search))) : entries
   const size = 20
   return <>
-    <p className="muted">任务目录 · {catalog.version}</p>
+    {!hideVersion && <p className="muted">任务目录 · {catalog.version}</p>}
     <div className="catalog-tools">
       <Segmented options={['规则候选', '标准字段', '标准参考', '项目规则']} value={view}
         onChange={value => {setView(value); setQuery(''); setPage(1)}}/>

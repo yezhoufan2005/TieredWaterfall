@@ -93,7 +93,7 @@ export function RulesPage() {
             <small>版本 {catalog.version} · 规则 {ruleCount} 条 · 标准字段 {Object.keys(catalog.fields ?? {}).length} 项</small>
           </div>
           <p className="muted">标准字段和规则来自本地标准资料，项目规则由人工批准后生效；规则只提供判定依据，人工复核结论单独记录</p>
-          <RuleCatalog catalog={catalog}/>
+          <RuleCatalog catalog={catalog} hideVersion/>
         </section>)}
       {view === '报告规则' && <section className="card rules-page">
         <div className="card-head">

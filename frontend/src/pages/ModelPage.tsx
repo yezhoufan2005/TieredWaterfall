@@ -8,6 +8,13 @@ import { EvaluationPanel } from '../evaluation'
 import { getEvaluation, getModel, listTasks, saveSettings, type EvaluationState, type ModelSettings, type ModelStatus, type TaskSummary } from '../api'
 
 const number = new Intl.NumberFormat('zh-CN')
+const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
+
+// 后端返回的日计数起点是 ISO 时间，展示时转成本地时间，避免原始串撑破行宽
+function dayStart(value: string) {
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? value : time.format(date)
+}
 
 export function ModelPage() {
   const features = useFeatures()
@@ -62,7 +69,7 @@ export function ModelPage() {
             <dt>当前模型</dt><dd>{status.model || '未配置'}</dd>
             <dt>服务地址</dt><dd>{status.host || '未配置'}</dd>
             <dt>提示版本</dt><dd>{status.promptVersion}</dd>
-            <dt>今日已用</dt><dd>{number.format(status.usedToday)} token（自 {status.dayStart} 起）</dd>
+            <dt>今日已用</dt><dd>{number.format(status.usedToday)} token（自 {dayStart(status.dayStart)} 起）</dd>
           </dl>
         </section>
         <section className="card">
@@ -97,7 +104,7 @@ export function ModelPage() {
         </section>
         <section className="card">
           <div className="card-head"><h2>任务运行入口</h2><small>从字段任务进入模型建议和批量采纳</small></div>
-          {tasks.length ? <div className="table-wrap"><table className="records" aria-label="模型任务入口">
+          {tasks.length ? <div className="table-wrap"><table className="records model-tasks" aria-label="模型任务入口">
             <thead><tr><th>任务</th><th>字段数</th><th></th></tr></thead>
             <tbody>{tasks.slice(0, 5).map(task => <tr key={task.id}>
               <td><b>#{task.id} {task.name}</b></td><td>{task.rows}</td>
