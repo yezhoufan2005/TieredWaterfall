@@ -12,6 +12,7 @@
 | `.local/evaluation/tendencies/` | 每版业务倾向及其逐项采纳与拒绝证据 | 否 |
 | `.local/catalogs/*.json` | 每版目录快照，对旧缓存重新评分时使用 | 否 |
 | `.local/evaluation/rainfall-v1.json`、`freeze-v1.json`、`freeze-v2.json`、`freeze-v3.json` | 开发集与留出集切分清单、留出集三次冻结记录 | 否 |
+| `.local/evaluation/reports/manual-subset.json` | 报告级人工核对子集（`report-subset-v1`），含复核结论、最小复算输入和模型候选计数，不含正文；默认不提交 | 否 |
 | `.local/evaluation/manifest.json` | 以上本机文件的 SHA-256、缓存各条件行数和已知缺口 | 否 |
 
 `runs.csv` 只含聚合计数，不含字段明细、人工标签或模型输出。

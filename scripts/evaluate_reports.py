@@ -1,7 +1,8 @@
-"""报告级评估：合成报告基准、规则消融与公开报告结构/证据覆盖
+"""报告级评估：合成报告基准、规则消融、人工核对子集与公开报告结构/证据覆盖
 
-只使用合成字段和报告结构，不调用模型。公开报告评估只输出聚合计数和状态，
-不保存原文或原文片段；原始材料留在本机 materials/reports/，结果写入本机 .local/
+只使用合成字段、人工复核子集和报告结构，不调用模型。公开报告评估只输出聚合计数和状态，
+不保存原文或原文片段；人工核对子集与合成基准、公开结构分开统计，规则结论不冒充人工真值；
+原始材料留在本机 materials/reports/，结果写入本机 .local/
 """
 
 import argparse
@@ -21,6 +22,7 @@ from backend.app.reporting import (
 )
 
 VARIANTS = ("baseline", "context", "scene", "association", "rules", "full")
+SUBSET_FORMAT = "report-subset-v1"
 
 
 def meta(**overrides) -> ReportMetadata:
@@ -394,15 +396,185 @@ def document_evidence(document: ReportDocument) -> list:
     return build(document)
 
 
+def _row_from_input(item: dict) -> RecordRow:
+    grade = item.get("grade")
+    status = item.get("status", "")
+    result = (
+        Candidate(path=item["path"], grade=grade, source="人工核对子集")
+        if grade is not None and status in {"已匹配", "已复核"}
+        else None
+    )
+    return RecordRow(
+        id=item["id"],
+        table=item["table"],
+        tableNote="",
+        code=item["code"],
+        note="",
+        original=item["code"],
+        term="",
+        termSource="人工核对子集",
+        candidates=[result] if result else [],
+        result=result,
+        status=status,
+        history=[],
+    )
+
+
+def _document_from_input(item: dict) -> ReportDocument:
+    # 子集不保存正文，只用文档状态判断是否进入报告缺口
+    return ReportDocument(
+        filename=item["filename"],
+        kind=item["kind"],
+        status=item["status"],
+        method=item.get("method", ""),
+        pages=item.get("pages", 0),
+        issues=item.get("issues", []),
+    )
+
+
+def _difference(checks: dict[str, bool]) -> str:
+    if checks["path"] and checks["grade"]:
+        return "一致"
+    if checks["path"]:
+        return "级别分歧"
+    if checks["grade"]:
+        return "分类分歧"
+    return "分类与级别均分歧"
+
+
+def _manual_summary(results: list[dict]) -> dict:
+    synthetic = [item for item in results if item["source"] == "合成"]
+    public = [item for item in results if item["source"] == "公开"]
+
+    def counts(items: list[dict]) -> dict:
+        decisions = Counter(item["decision"] for item in items)
+        differences = Counter(item["difference"] for item in items)
+        return {
+            "cases": len(items),
+            "reproducible": {
+                "hit": sum(item["reproducible"] for item in items),
+                "total": len(items),
+            },
+            "confirmed": decisions["确认"],
+            "adjusted": decisions["调整"],
+            "rulePending": sum(item["rulePending"] for item in items),
+            "differences": dict(differences),
+        }
+
+    synthetic_counts = counts(synthetic)
+    for key in ("grade", "path", "joint"):
+        hit = sum(item["checks"][key] for item in synthetic)
+        synthetic_counts[key] = {"hit": hit, "total": len(synthetic)}
+    synthetic_counts["all"] = {
+        "hit": sum(item["reproducible"] and item["checks"]["joint"] for item in synthetic),
+        "total": len(synthetic),
+    }
+    models = [item["model"] for item in results if item["model"].get("available")]
+    candidate = {
+        "reports": len(models),
+        "candidates": sum(item.get("candidates", 0) for item in models),
+        "validCandidates": sum(item.get("validCandidates", 0) for item in models),
+        "attributableCandidates": sum(item.get("attributableCandidates", 0) for item in models),
+        "adoptedCandidates": sum(item.get("adoptedCandidates", 0) for item in models),
+    }
+    candidate["validRate"] = (
+        candidate["validCandidates"] / candidate["candidates"] if candidate["candidates"] else 0
+    )
+    candidate["adoptionRate"] = (
+        candidate["adoptedCandidates"] / candidate["attributableCandidates"]
+        if candidate["attributableCandidates"]
+        else 0
+    )
+    return {
+        "items": len(results),
+        "synthetic": synthetic_counts,
+        # 公开报告只记录复核和分歧分布，不计算报告级准确率
+        "public": counts(public),
+        "model": candidate,
+    }
+
+
+def evaluate_manual(subset: dict) -> dict:
+    """复算人工核对子集：规则结论从输入重算，人工结论只取复核记录，两者分开统计"""
+    if subset.get("format") != SUBSET_FORMAT:
+        raise ValueError("人工核对子集格式不支持")
+    results = []
+    for raw in subset.get("items", []):
+        if not isinstance(raw, dict) or not raw.get("id"):
+            raise ValueError("人工核对子集条目缺少 id")
+        source = raw.get("source")
+        if source not in {"合成", "公开"}:
+            raise ValueError(f"条目 {raw['id']} 来源应为合成或公开")
+        review = raw.get("review")
+        if not isinstance(review, dict) or review.get("decision") not in {"确认", "调整"}:
+            # 缺失或转复核的条目不能把规则结论当作人工真值
+            raise ValueError(f"条目 {raw['id']} 缺少有效人工复核结论")
+        inputs = raw.get("inputs")
+        if not isinstance(inputs, dict):
+            raise TypeError(f"条目 {raw['id']} 缺少复算输入")
+        snapshot = raw.get("ruleConclusion")
+        if not isinstance(snapshot, dict):
+            raise TypeError(f"条目 {raw['id']} 缺少规则结论快照")
+        metadata = ReportMetadata.model_validate(inputs["metadata"])
+        rows = [_row_from_input(item) for item in inputs.get("rows", [])]
+        rules = [ReportRule.model_validate(item) for item in inputs.get("rules", [])]
+        documents = [_document_from_input(item) for item in inputs.get("documents", [])]
+        conclusion = conclude(metadata, rows, task_id=0, rules=rules, documents=documents)
+        rules_hit = sorted({item.ruleId for item in conclusion.adjustments})
+        reproducible = (
+            conclusion.path == snapshot.get("path")
+            and conclusion.grade == snapshot.get("grade")
+            and conclusion.status == snapshot.get("status")
+            and rules_hit == sorted(snapshot.get("rules", []))
+        )
+        checks = {
+            "grade": conclusion.grade == review.get("grade"),
+            "path": conclusion.path == review.get("path", ""),
+        }
+        checks["joint"] = checks["grade"] and checks["path"]
+        results.append(
+            {
+                "id": raw["id"],
+                "source": source,
+                "decision": review["decision"],
+                "reproducible": reproducible,
+                "rulePending": conclusion.status == "待复核",
+                "checks": checks,
+                "difference": _difference(checks),
+                "differenceReason": raw.get("differenceReason", ""),
+                "model": raw.get("model", {}),
+            }
+        )
+    return {
+        "available": True,
+        "format": subset.get("format"),
+        "name": subset.get("name", ""),
+        "items": results,
+        "summary": _manual_summary(results),
+    }
+
+
+def evaluate_manual_file(path: Path) -> dict:
+    if not path.is_file():
+        return {"available": False, "subset": str(path)}
+    return evaluate_manual(json.loads(path.read_text(encoding="utf-8")))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--materials", type=Path, default=Path("materials/reports"))
+    parser.add_argument(
+        "--subset", type=Path, default=Path(".local/evaluation/reports/manual-subset.json")
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--skip-public", action="store_true")
+    parser.add_argument("--skip-manual", action="store_true")
     args = parser.parse_args()
+    manual = {"available": False} if args.skip_manual else evaluate_manual_file(args.subset)
     report = {
         "time": datetime.now(UTC).isoformat(timespec="seconds"),
         "benchmark": evaluate_benchmark(),
+        "manual": manual,
         "public": {"available": False} if args.skip_public else public_structure(args.materials),
     }
     text = json.dumps(report, ensure_ascii=False, indent=2)
@@ -419,6 +591,7 @@ def main() -> None:
             {
                 "benchmark": report["benchmark"]["metrics"],
                 "ablations": report["benchmark"]["ablations"],
+                "manual": report["manual"].get("summary", {}),
                 "public": report["public"].get("summary", {}),
             },
             ensure_ascii=False,
