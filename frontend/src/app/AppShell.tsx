@@ -1,5 +1,6 @@
-import type { ReactNode } from 'react'
-import { Bot, BookOpen, FileText, History, LayoutDashboard, Presentation, Table2, Waves } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Command, Bot, BookOpen, FileText, History, LayoutDashboard, Presentation, Table2, Waves } from 'lucide-react'
+import { CommandPalette } from './CommandPalette'
 import { useFeatures } from './features'
 import { navigate, type Route } from './router'
 
@@ -25,7 +26,19 @@ export function AppShell({ route, mode, children }: {
   children: ReactNode
 }) {
   const features = useFeatures()
+  const [palette, setPalette] = useState(false)
   const active = currentPage(route)
+  useEffect(() => {
+    if (!features.commandPalette) return
+    function onKey(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        setPalette(open => !open)
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [features.commandPalette])
   const visible = items.filter(item =>
     !(item.page === 'model' && !features.evaluationCenter)
     && !(item.page === 'demo' && !features.demoMode))
@@ -50,9 +63,15 @@ export function AppShell({ route, mode, children }: {
           <span className="product">水利数据分类分级工作台</span>
           {mode && <span className="mode">{mode}</span>}
         </div>
-        <span className="offline-hint">本机数据</span>
+        <div className="topbar-tools">
+          {features.commandPalette && <button type="button" className="palette-trigger" onClick={() => setPalette(true)}>
+            <Command size={14}/><span>命令</span><kbd>⌘K</kbd>
+          </button>}
+          <span className="offline-hint">本机数据</span>
+        </div>
       </header>
       <div className="shell-content">{children}</div>
     </div>
+    {features.commandPalette && <CommandPalette open={palette} close={() => setPalette(false)}/>}
   </div>
 }

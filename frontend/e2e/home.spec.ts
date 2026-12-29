@@ -61,3 +61,27 @@ test('功能开关关闭时隐藏对应入口但仍可访问已有数据', async
   await page.goto('/model')
   await expect(page.getByRole('heading', { name: '模型与评估', exact: true })).toBeVisible()
 })
+
+test('命令面板开关开启时可用快捷键跳转页面和任务', async ({ page, request }) => {
+  await page.route('**/api/features', route => route.fulfill({
+    json: {
+      batchProcessing: true, evaluationCenter: true, reportBatchCreate: false,
+      advancedAnalytics: false, darkMode: false, commandPalette: true, demoMode: true,
+    },
+  }))
+  const name = `命令面板任务 ${Date.now()}`
+  const created = await request.post('/api/tasks', {
+    data: { name, demo: true, fields: [{ id: 2, table: 'DEMO_STATION', code: 'STNM', tableNote: '', note: '' }] },
+  })
+  const task = await created.json()
+  await page.goto('/')
+  await page.getByRole('button', { name: /命令 ⌘K/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('搜索页面、任务或报告').fill(name)
+  await dialog.getByRole('button', { name: new RegExp(name) }).click()
+  await expect(page).toHaveURL(new RegExp(`/fields/${task.id}`))
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /命令 ⌘K/ })).toBeVisible()
+  await page.keyboard.press('Control+k')
+  await expect(page.getByRole('dialog')).toBeVisible()
+})

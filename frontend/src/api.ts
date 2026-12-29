@@ -125,6 +125,14 @@ export async function adoptBatch(task_id: number, rows: number[], reason: string
   return unwrap(await api.POST('/api/tasks/{task_id}/adopt', { params: { path: { task_id } }, body: { rows, reason } }))
 }
 
+export async function reviewBatch(
+  task_id: number, rows: number[], path: string, grade: number, reason: string,
+): Promise<Schemas['BatchReviewResult']> {
+  return unwrap(await api.POST('/api/tasks/{task_id}/reviews/batch', {
+    params: { path: { task_id } }, body: { rows, path, grade, reason },
+  }))
+}
+
 export async function approveRule(task_id: number, row_id: number, body: Approval): Promise<ProjectRule> {
   return unwrap(await api.POST('/api/tasks/{task_id}/rows/{row_id}/rules', { params: { path: { task_id, row_id } }, body }))
 }

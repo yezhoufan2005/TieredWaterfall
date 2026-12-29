@@ -171,3 +171,38 @@ test('复核结论批准为项目规则，新任务按规则匹配，旧任务�
     if (rule) await request.post(`/api/rules/${rule}/disable`, { data: { by: 'E2E', reason: '清理' } })
   }
 })
+
+test('批量选择后批量复核仅处理一致字段，其余说明原因，并可导出所选', async ({ page, request }) => {
+  const fields = [
+    { id: 2, table: 'DEMO_STATION', code: 'STNM', tableNote: '', note: '' },
+    { id: 3, table: 'DEMO_RAIN', code: 'DRP', tableNote: '', note: '' },
+    { id: 4, table: 'DEMO_IRR', code: 'IRNM', tableNote: '', note: '' },
+  ]
+  const created = await request.post('/api/tasks', { data: { name: '批量复核回归', demo: true, fields } })
+  expect(created.status()).toBe(201)
+  const task = await created.json()
+  await page.goto(`/fields/${task.id}`)
+  await page.getByRole('checkbox', { name: '选择 DEMO_STATION.STNM' }).check()
+  await page.getByRole('checkbox', { name: '选择 DEMO_RAIN.DRP' }).check()
+  await page.getByRole('checkbox', { name: '选择 DEMO_IRR.IRNM' }).check()
+  const bar = page.getByRole('region', { name: '批量操作' })
+  await expect(bar).toContainText('已选 3 条')
+  await bar.getByRole('button', { name: '批量复核' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByRole('radio').first().check()
+  await dialog.locator('#batch-review-reason').fill('批量核对同一水文测站路径')
+  await dialog.getByRole('button', { name: /确认复核/ }).click()
+  await expect(page.getByText(/已批量复核 1 条，2 条跳过/)).toBeVisible()
+  const fresh = await (await request.get(`/api/tasks/${task.id}`)).json()
+  const byId = Object.fromEntries(fresh.rows.map((row: { id: number }) => [row.id, row]))
+  expect(byId[2].status).toBe('已复核')
+  expect(byId[3].status).toBe('已匹配')
+  expect(byId[4].status).toBe('待复核')
+
+  await page.getByRole('checkbox', { name: '选择 DEMO_RAIN.DRP' }).check()
+  await expect(bar).toContainText('已选 1 条')
+  const download = page.waitForEvent('download')
+  await bar.getByRole('button', { name: '导出所选' }).click()
+  const file = await download
+  expect(file.suggestedFilename()).toContain('所选字段-1条.csv')
+})
