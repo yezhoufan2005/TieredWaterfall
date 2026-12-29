@@ -2,15 +2,20 @@ import { useEffect, useState } from 'react'
 import { Button, InputNumber, Segmented, Switch, message } from 'antd'
 import { Bot, Save } from 'lucide-react'
 import { AppShell } from '../app/AppShell'
+import { useFeatures } from '../app/features'
 import { navigate } from '../app/router'
-import { getModel, listTasks, saveSettings, type ModelSettings, type ModelStatus, type TaskSummary } from '../api'
+import { EvaluationPanel } from '../evaluation'
+import { getEvaluation, getModel, listTasks, saveSettings, type EvaluationState, type ModelSettings, type ModelStatus, type TaskSummary } from '../api'
 
 const number = new Intl.NumberFormat('zh-CN')
 
 export function ModelPage() {
+  const features = useFeatures()
   const [status, setStatus] = useState<ModelStatus>()
   const [settings, setSettings] = useState<ModelSettings>()
   const [tasks, setTasks] = useState<TaskSummary[]>([])
+  const [evaluation, setEvaluation] = useState<EvaluationState>()
+  const [evalError, setEvalError] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [toast, context] = message.useMessage()
@@ -19,7 +24,11 @@ export function ModelPage() {
     getModel().then(value => { setStatus(value); setSettings(value.settings) })
       .catch(failure => setError(failure instanceof Error ? failure.message : '模型状态加载失败'))
     listTasks().then(setTasks).catch(() => setTasks([]))
-  }, [])
+    if (features.evaluationCenter) {
+      getEvaluation().then(setEvaluation)
+        .catch(failure => setEvalError(failure instanceof Error ? failure.message : '评估摘要加载失败'))
+    }
+  }, [features.evaluationCenter])
 
   const dirty = !!settings && !!status && JSON.stringify(settings) !== JSON.stringify(status.settings)
 
@@ -97,6 +106,10 @@ export function ModelPage() {
           </table></div> : <div className="empty-state"><p>还没有字段任务，先导入字段清单或使用样例</p>
             <Button onClick={() => navigate('/fields')}>前往字段分级</Button></div>}
         </section>
+        {features.evaluationCenter && <section className="card eval-panel">
+          <div className="card-head"><h2>本地评估摘要</h2><small>合成基准、模板、人工核对与公开结构</small></div>
+          <EvaluationPanel evaluation={evaluation} error={evalError}/>
+        </section>}
       </>}
     </div>
   </AppShell>

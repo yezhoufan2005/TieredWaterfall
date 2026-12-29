@@ -58,6 +58,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/evaluation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Evaluation
+         * @description 本地评估脚本输出的摘要，供模型与评估中心和首页展示使用
+         */
+        get: operations["evaluation_api_evaluation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/preview": {
         parameters: {
             query?: never;
@@ -398,6 +418,26 @@ export interface paths {
         get: operations["export_report_api_reports__report_id__export_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Export Reports
+         * @description 多选报告批量导出，打包为 ZIP；包含不存在的报告时不生成部分文件
+         */
+        post: operations["export_reports_api_reports_export_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -790,6 +830,11 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /** BatchReportExport */
+        BatchReportExport: {
+            /** Ids */
+            ids: number[];
+        };
         /** BatchResult */
         BatchResult: {
             /** Adopted */
@@ -1000,6 +1045,78 @@ export interface components {
              * @default
              */
             source: string;
+        };
+        /** EvaluationBenchmark */
+        EvaluationBenchmark: {
+            /**
+             * Cases
+             * @default 0
+             */
+            cases: number;
+            /** Metrics */
+            metrics?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /** Ablations */
+            ablations?: {
+                [key: string]: {
+                    [key: string]: {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+        /** EvaluationManual */
+        EvaluationManual: {
+            /**
+             * Available
+             * @default false
+             */
+            available: boolean;
+            /** Summary */
+            summary?: {
+                [key: string]: unknown;
+            };
+        };
+        /** EvaluationPublic */
+        EvaluationPublic: {
+            /**
+             * Available
+             * @default false
+             */
+            available: boolean;
+            /** Summary */
+            summary?: {
+                [key: string]: unknown;
+            };
+        };
+        /** EvaluationRun */
+        EvaluationRun: {
+            /** Time */
+            time: string;
+            benchmark?: components["schemas"]["EvaluationBenchmark"] | null;
+            templates?: components["schemas"]["EvaluationTemplates"] | null;
+            manual?: components["schemas"]["EvaluationManual"] | null;
+            public?: components["schemas"]["EvaluationPublic"] | null;
+        };
+        /** EvaluationState */
+        EvaluationState: {
+            /** Available */
+            available: boolean;
+            latest?: components["schemas"]["EvaluationRun"] | null;
+            /** Runs */
+            runs?: components["schemas"]["EvaluationRun"][];
+        };
+        /** EvaluationTemplates */
+        EvaluationTemplates: {
+            /** Metrics */
+            metrics?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
         };
         /** Evidence */
         Evidence: {
@@ -1842,6 +1959,16 @@ export interface components {
              * @default
              */
             path: string;
+            /**
+             * Version
+             * @default 0
+             */
+            version: number;
+            /**
+             * Pendingrows
+             * @default 0
+             */
+            pendingRows: number;
             /** Createdat */
             createdAt?: string | null;
         };
@@ -2407,6 +2534,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Catalog"];
+                };
+            };
+        };
+    };
+    evaluation_api_evaluation_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationState"];
                 };
             };
         };
@@ -3070,6 +3217,37 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_reports_api_reports_export_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchReportExport"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

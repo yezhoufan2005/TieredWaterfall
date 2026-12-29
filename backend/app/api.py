@@ -4,14 +4,16 @@
 任务创建时绑定当前目录快照，之后的判定和复核都使用该快照
 """
 
+import io
+import json
 import os
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from struct import error as StructError
-from typing import Annotated
+from typing import Annotated, Any
 from xml.etree.ElementTree import ParseError
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile, ZipInfo
 
 from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
@@ -234,6 +236,110 @@ class BatchReviewResult(BaseModel):
     skipped: dict[int, str]
 
 
+class BatchReportExport(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    ids: list[int] = Field(min_length=1, max_length=100)
+
+
+class EvaluationBenchmark(BaseModel):
+    cases: int = 0
+    metrics: dict[str, dict[str, Any]] = Field(default_factory=dict)
+    ablations: dict[str, dict[str, dict[str, Any]]] = Field(default_factory=dict)
+
+
+class EvaluationTemplates(BaseModel):
+    metrics: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+class EvaluationManual(BaseModel):
+    available: bool = False
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
+class EvaluationPublic(BaseModel):
+    available: bool = False
+    summary: dict[str, Any] = Field(default_factory=dict)
+
+
+class EvaluationRun(BaseModel):
+    time: str
+    benchmark: EvaluationBenchmark | None = None
+    templates: EvaluationTemplates | None = None
+    manual: EvaluationManual | None = None
+    public: EvaluationPublic | None = None
+
+
+class EvaluationState(BaseModel):
+    available: bool
+    latest: EvaluationRun | None = None
+    runs: list[EvaluationRun] = Field(default_factory=list)
+
+
+def load_evaluation(folder: Path, limit: int = 5) -> EvaluationState:
+    """读取本地评估脚本摘要，只保留指标和运行时间，不暴露原始材料与案例明细"""
+    if not folder.is_dir():
+        return EvaluationState(available=False)
+    runs: list[EvaluationRun] = []
+    for path in folder.glob("*.json"):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(data, dict) or not isinstance(data.get("benchmark"), dict):
+            continue
+        benchmark = data["benchmark"]
+        if "metrics" not in benchmark:
+            continue
+        try:
+            runs.append(
+                EvaluationRun(
+                    time=str(data.get("time", "")),
+                    benchmark=EvaluationBenchmark(
+                        cases=int(benchmark.get("cases", 0)),
+                        metrics=benchmark.get("metrics") or {},
+                        ablations={
+                            name: {
+                                key: metric
+                                for key, metric in value.get("metrics", value).items()
+                                if isinstance(metric, dict)
+                            }
+                            for name, value in (benchmark.get("ablations") or {}).items()
+                            if isinstance(value, dict)
+                        },
+                    ),
+                    templates=(
+                        EvaluationTemplates(metrics=data["templates"].get("metrics") or {})
+                        if isinstance(data.get("templates"), dict)
+                        else None
+                    ),
+                    manual=(
+                        EvaluationManual(
+                            available=bool(data["manual"].get("available", False)),
+                            summary=data["manual"].get("summary") or {},
+                        )
+                        if isinstance(data.get("manual"), dict)
+                        else None
+                    ),
+                    public=(
+                        EvaluationPublic(
+                            available=bool(data["public"].get("available", False)),
+                            summary=data["public"].get("summary") or {},
+                        )
+                        if isinstance(data.get("public"), dict)
+                        else None
+                    ),
+                )
+            )
+        except (TypeError, ValueError):
+            continue
+    runs.sort(key=lambda item: item.time, reverse=True)
+    return EvaluationState(
+        available=bool(runs),
+        latest=runs[0] if runs else None,
+        runs=runs[:limit],
+    )
+
+
 class SPAStaticFiles(StaticFiles):
     """前端使用路径路由，构建产物中不存在的页面路径回落到 index.html"""
 
@@ -305,6 +411,12 @@ def create_app(
     def catalog() -> Catalog:
         """当前内置或本地标准目录，供标准与规则中心和首页展示使用"""
         return app.state.catalog
+
+    @app.get("/api/evaluation")
+    def evaluation() -> EvaluationState:
+        """本地评估脚本输出的摘要，供模型与评估中心和首页展示使用"""
+        folder = Path(os.environ.get("TW_EVALUATION_DIR", ".local/evaluation/reports"))
+        return load_evaluation(folder)
 
     @app.post("/api/preview")
     def preview(file: UploadFile) -> Preview:
@@ -695,16 +807,38 @@ def create_app(
         except LookupError as exc:
             raise HTTPException(404, "报告不存在") from exc
 
-    @app.get("/api/reports/{report_id}/export", response_class=Response)
-    def export_report(report_id: int) -> Response:
+    def report_excel(report_id: int) -> bytes:
         report = get_report(report_id)
         task = app.state.store.get(report.taskId)
         if task is None:
             raise HTTPException(404, "字段任务不存在")
+        return export_report_excel(report, task.rows, report_rule_diff_state(report_id))
+
+    @app.get("/api/reports/{report_id}/export", response_class=Response)
+    def export_report(report_id: int) -> Response:
         return Response(
-            export_report_excel(report, task.rows, report_rule_diff_state(report_id)),
+            report_excel(report_id),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="report-{report.id}.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="report-{report_id}.xlsx"'},
+        )
+
+    @app.post("/api/reports/export", response_class=Response)
+    def export_reports(request: BatchReportExport) -> Response:
+        """多选报告批量导出，打包为 ZIP；包含不存在的报告时不生成部分文件"""
+        ids = list(dict.fromkeys(request.ids))
+        missing = [report_id for report_id in ids if app.state.store.get_report(report_id) is None]
+        if missing:
+            raise HTTPException(
+                404, "报告不存在：" + "、".join(str(report_id) for report_id in missing)
+            )
+        buffer = io.BytesIO()
+        with ZipFile(buffer, "w") as archive:
+            for report_id in ids:
+                archive.writestr(ZipInfo(f"report-{report_id}.xlsx"), report_excel(report_id))
+        return Response(
+            buffer.getvalue(),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="reports.zip"'},
         )
 
     @app.get("/api/report-rules")
