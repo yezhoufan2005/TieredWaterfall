@@ -397,6 +397,8 @@ class Store:
                     grade=report.conclusion.grade,
                     gradeLevel=report.conclusion.gradeLevel,
                     path=report.conclusion.path,
+                    version=report.version,
+                    pendingRows=sum(1 for row in task.rows if row.status in {"待确认", "待复核"}),
                     createdAt=report.createdAt,
                 )
             )

@@ -5,7 +5,8 @@ import { AppShell } from '../app/AppShell'
 import { useFeatures } from '../app/features'
 import { navigate } from '../app/router'
 import { ImportDialog } from '../Dialogs'
-import { baseVersion, createTask, getCatalog, getModel, listReports, listTasks, type Catalog, type Field, type ModelStatus, type ReportSummary, type TaskSummary } from '../api'
+import { baseVersion, createTask, getCatalog, getEvaluation, getModel, listReports, listTasks, type Catalog, type EvaluationState, type Field, type ModelStatus, type ReportSummary, type TaskSummary } from '../api'
+import { EvaluationSummaryCard } from '../evaluation'
 import { samples } from '../samples'
 
 const order = ['待确认', '待复核', '已匹配', '已复核'] as const
@@ -26,6 +27,7 @@ export function HomePage() {
   const [reports, setReports] = useState<ReportSummary[]>()
   const [catalog, setCatalog] = useState<Catalog>()
   const [model, setModel] = useState<ModelStatus>()
+  const [evaluation, setEvaluation] = useState<EvaluationState>()
   const [error, setError] = useState('')
   const [importing, setImporting] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -39,6 +41,7 @@ export function HomePage() {
       listReports().then(value => { if (!stopped) setReports(value) }),
       getCatalog().then(value => { if (!stopped) setCatalog(value) }).catch(() => {}),
       getModel().then(value => { if (!stopped) setModel(value) }).catch(() => {}),
+      getEvaluation().then(value => { if (!stopped) setEvaluation(value) }).catch(() => {}),
     ]).catch(failure => { if (!stopped) setError(failure instanceof Error ? failure.message : '概览加载失败') })
     return () => { stopped = true }
   }, [refresh])
@@ -184,6 +187,7 @@ export function HomePage() {
             </button>)}</div> : <p className="muted card-empty">还没有报告任务<Button type="link" onClick={() => navigate('/reports?create=1')}>创建报告</Button></p>}
           </section>
         </div>
+        {features.evaluationCenter && evaluation?.available && <EvaluationSummaryCard evaluation={evaluation}/>}
       </>}
     </div>
     {importing && <ImportDialog busy={busy} close={() => { if (busy) return; setImporting(false); setRefresh(value => value + 1) }}

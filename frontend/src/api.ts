@@ -36,6 +36,8 @@ export type ReportTemplate = Schemas['ReportTemplate']
 export type ParseJob = Schemas['ParseJob']
 export type Features = Schemas['Features']
 export type Catalog = Schemas['Catalog']
+export type EvaluationState = Schemas['EvaluationState']
+export type EvaluationRun = Schemas['EvaluationRun']
 
 // 与后端 runner.current 一致：建议针对当前复核次数和术语且未失败才可采纳
 export const fresh = (s: Suggestion | undefined, row: RecordRow): s is Suggestion =>
@@ -55,6 +57,10 @@ export async function getFeatures(): Promise<Features> {
 
 export async function getCatalog(): Promise<Catalog> {
   return unwrap(await api.GET('/api/catalog'))
+}
+
+export async function getEvaluation(): Promise<EvaluationState> {
+  return unwrap(await api.GET('/api/evaluation'))
 }
 
 export async function createTask(fields: Field[], name: string, tendencies = false): Promise<Task> {
@@ -172,6 +178,26 @@ export async function listReports(): Promise<ReportSummary[]> {
 
 export async function getReport(report_id: number): Promise<Report> {
   return unwrap(await api.GET('/api/reports/{report_id}', { params: { path: { report_id } } }))
+}
+
+// 批量导出由后端打包 ZIP，直接取二进制响应，避免解析为 JSON
+export async function exportReports(ids: number[]): Promise<Blob> {
+  const response = await fetch('/api/reports/export', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ids }),
+  })
+  if (!response.ok) {
+    let detail = ''
+    try {
+      const data = await response.json() as { detail?: unknown }
+      detail = typeof data.detail === 'string' ? data.detail : ''
+    } catch {
+      // 非 JSON 响应时使用状态码提示
+    }
+    throw new Error(detail || `批量导出失败（${response.status}）`)
+  }
+  return response.blob()
 }
 
 export async function createReport(body: ReportRequest): Promise<Report> {

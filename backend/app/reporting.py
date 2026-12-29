@@ -388,6 +388,8 @@ class ReportSummary(BaseModel):
     grade: int | None = None
     gradeLevel: str = ""
     path: str = ""
+    version: int = 0
+    pendingRows: int = 0
     createdAt: datetime | None = None
 
 

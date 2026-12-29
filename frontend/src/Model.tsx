@@ -5,6 +5,7 @@ import {
   callRecords, fresh, getModel, outbound, saveSettings, taskUsage,
   type CallRecord, type ModelSettings, type ModelStatus, type RecordRow, type RunState, type Suggestion, type Task,
 } from './api'
+import { Elapsed } from './reports/shared'
 
 const number = new Intl.NumberFormat('zh-CN')
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })
@@ -69,7 +70,7 @@ export function ModelDialog({ task, run, busy, close, start, cancel, batch }: {
         <small>{run.model} · {run.disclosure}模式 · {number.format(run.tokens)} token</small></div>
       <Progress percent={run.total ? Math.round((run.done + run.skipped) / run.total * 100) : 100} size="small"
         status={running ? 'active' : run.status === '已完成' ? 'success' : 'normal'}/>
-      <small>已完成 {run.done} / {run.total}{run.failed ? ` · 失败 ${run.failed}` : ''}{run.skipped ? ` · 跳过 ${run.skipped}` : ''}{run.message && ` · ${run.message}`}</small>
+      <small>已完成 {run.done} / {run.total}{run.failed ? ` · 失败 ${run.failed}` : ''}{run.skipped ? ` · 跳过 ${run.skipped}` : ''}{running && ` · 已用 `}{running && <Elapsed start={run.createdAt} active={running}/>}{run.message && ` · ${run.message}`}</small>
     </div>}
     <div className="import-actions">
       {running

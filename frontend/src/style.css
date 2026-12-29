@@ -363,3 +363,47 @@ section strong { font-weight: 500; }
 .palette-list button:hover { background: var(--wash); }
 .palette-list button span { flex: 1; overflow-wrap: anywhere; }
 .palette-list button small { color: var(--muted); }
+
+/* 阶段 4：报告列表筛选与批量导出、规则中心差异视图、评估摘要 */
+.report-tools { display: grid; gap: 8px; padding: 10px 18px; }
+.report-tools .tools-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.report-batch { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.report-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.report-filters .ant-input-affix-wrapper { width: 220px; }
+.report-filters .ant-select { min-width: 108px; }
+.report-table th.select-cell, .report-table td.select-cell { width: 38px; padding-right: 0; }
+.report-table th:first-child { width: 38px; }
+.report-table th:nth-child(2) { width: 38%; }
+.report-table th:nth-child(3) { width: 18%; }
+.report-table th:nth-child(4) { width: 64px; }
+.report-table th:nth-child(5) { width: 96px; }
+.report-table th:last-child { width: 84px; }
+.report-version { display: block; font-variant-numeric: tabular-nums; }
+.report-pending { display: block; color: #9a5b00; font-size: 11px; }
+.rules-switch { margin-bottom: 4px; }
+.rule-diff { display: grid; gap: 12px; }
+.rule-diff > label { font-size: 13px; color: var(--muted); }
+.diff-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.diff-col { padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfd; font-size: 13px; }
+.diff-col strong { display: block; margin-bottom: 6px; }
+.diff-col[data-kind="added"] strong { color: #066956; }
+.diff-col[data-kind="removed"] strong { color: #b42318; }
+.eval-card { margin-top: 16px; }
+.eval-highlights { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.eval-highlights > div { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfd; }
+.eval-highlights span { font-size: 12px; color: var(--muted); }
+.eval-highlights strong { font-size: 18px; font-variant-numeric: tabular-nums; }
+.eval-highlights small { color: var(--muted); }
+.eval-card > p { margin-top: 10px; }
+.eval-panel .eval-run { display: grid; gap: 12px; }
+.eval-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin: 6px 0 0; }
+.eval-metrics > div { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfd; }
+.eval-metrics dd { font-weight: 600; font-variant-numeric: tabular-nums; }
+.eval-ablations { min-width: 560px; }
+@media (max-width: 900px) {
+  .diff-grid, .eval-highlights { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 720px) {
+  .diff-grid, .eval-highlights { grid-template-columns: 1fr; }
+  .report-filters .ant-input-affix-wrapper { width: 100%; }
+}
