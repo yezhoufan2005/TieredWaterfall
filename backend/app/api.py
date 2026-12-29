@@ -6,6 +6,7 @@
 
 import os
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from struct import error as StructError
 from typing import Annotated
@@ -68,7 +69,15 @@ from .reporting import (
     ReportRuleRequest,
     ReportSummary,
     ReportTemplate,
+    RuleDiffState,
+    RuleImpact,
+    RuleImpactReport,
+    RulePreview,
+    conclude,
+    diff_report_rules,
     report_fingerprint,
+    rule_conflicts,
+    rule_matches_report,
 )
 from .runner import Runner, budget_left, current, start_of_day
 from .store import CallRecord, Conflict, RunState, Store, Task, TaskSummary
@@ -335,6 +344,35 @@ def create_app(
             raise HTTPException(404, "报告不存在")
         return report
 
+    def report_rule_diff_state(report_id: int) -> RuleDiffState:
+        report = get_report(report_id)
+        task = app.state.store.get(report.taskId)
+        if task is None:
+            raise HTTPException(404, "字段任务不存在")
+        current_rules, revision = app.state.store.active_report_rules(report.demo)
+        diff = diff_report_rules(
+            report.rules,
+            current_rules,
+            report.rulesVersion,
+            f"report-v1+r{revision}",
+        )
+        preview_conclusion = conclude(
+            report.metadata, task.rows, task.id, current_rules, report.documents
+        )
+        preview = RulePreview(
+            grade=preview_conclusion.grade,
+            status=preview_conclusion.status,
+            path=preview_conclusion.path,
+            changedGrade=preview_conclusion.grade != report.conclusion.grade,
+            changedStatus=preview_conclusion.status != report.conclusion.status,
+        )
+        return RuleDiffState(diff=diff, preview=preview)
+
+    @app.get("/api/reports/{report_id}/rule-diff")
+    def report_rule_diff(report_id: int) -> RuleDiffState:
+        """比较报告冻结规则快照与当前生效规则，并预评估差异影响，不修改报告"""
+        return report_rule_diff_state(report_id)
+
     @app.post("/api/reports/{report_id}/reviews")
     def review_report(report_id: int, request: ReportReviewRequest) -> Report:
         report = get_report(report_id)
@@ -594,7 +632,7 @@ def create_app(
         if task is None:
             raise HTTPException(404, "字段任务不存在")
         return Response(
-            export_report_excel(report, task.rows),
+            export_report_excel(report, task.rows, report_rule_diff_state(report_id)),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             headers={"Content-Disposition": f'attachment; filename="report-{report.id}.xlsx"'},
         )
@@ -602,6 +640,49 @@ def create_app(
     @app.get("/api/report-rules")
     def list_report_rules(demo: bool = False) -> list[ReportRule]:
         return app.state.store.report_rules(demo)
+
+    @app.post("/api/report-rules/preview")
+    def preview_report_rule(request: ReportRuleRequest) -> RuleImpact:
+        """按现有报告上下文预评估新规则的潜在命中，不写入规则或报告"""
+        rule = ReportRule(
+            id=0,
+            name=request.name,
+            factor=request.factor,
+            match=request.match,
+            effect=request.effect,
+            reason=request.reason,
+            standard=request.standard,
+            approver=request.approver,
+            approvedAt=datetime.now(UTC),
+            origin=request.origin,
+            demo=request.demo,
+        )
+        matched: list[RuleImpactReport] = []
+        for summary in app.state.store.list_reports(100000):
+            if summary.demo != request.demo:
+                continue
+            report = app.state.store.get_report(summary.id)
+            if report is not None and rule_matches_report(rule, report):
+                matched.append(
+                    RuleImpactReport(
+                        id=report.id,
+                        name=report.name,
+                        status=report.conclusion.status,
+                        grade=report.conclusion.grade,
+                        path=report.conclusion.path,
+                        demo=report.demo,
+                    )
+                )
+        existing, _ = app.state.store.active_report_rules(request.demo)
+        return RuleImpact(
+            factor=request.factor,
+            match=request.match,
+            effect=request.effect,
+            demo=request.demo,
+            matchedReports=matched,
+            matchedCount=len(matched),
+            conflicts=rule_conflicts(rule, existing),
+        )
 
     @app.post("/api/report-rules", status_code=201)
     def approve_report_rule(request: ReportRuleRequest) -> ReportRule:

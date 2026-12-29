@@ -159,6 +159,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports/{report_id}/rule-diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Report Rule Diff
+         * @description 比较报告冻结规则快照与当前生效规则，并预评估差异影响，不修改报告
+         */
+        get: operations["report_rule_diff_api_reports__report_id__rule_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/reports/{report_id}/reviews": {
         parameters: {
             query?: never;
@@ -362,6 +382,26 @@ export interface paths {
          * @description 人工批准报告级项目规则，只影响之后新建的报告任务
          */
         post: operations["approve_report_rule_api_report_rules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/report-rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Report Rule
+         * @description 按现有报告上下文预评估新规则的潜在命中，不写入规则或报告
+         */
+        post: operations["preview_report_rule_api_report_rules_preview_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -642,6 +682,8 @@ export interface components {
             standard: string;
             /** Evidence */
             evidence?: components["schemas"]["Evidence"][];
+            /** Conflictkind */
+            conflictKind?: ("提级冲突" | "转复核冲突" | "说明规则") | null;
         };
         /** AdoptRequest */
         AdoptRequest: {
@@ -1759,6 +1801,120 @@ export interface components {
             /** Choice */
             choice?: number | null;
         };
+        /**
+         * RuleDiff
+         * @description 报告冻结规则快照与当前生效规则的差异
+         */
+        RuleDiff: {
+            /** Frozenversion */
+            frozenVersion: string;
+            /** Currentversion */
+            currentVersion: string;
+            /** Added */
+            added?: components["schemas"]["ReportRule"][];
+            /** Removed */
+            removed?: components["schemas"]["ReportRule"][];
+            /** Unchanged */
+            unchanged?: components["schemas"]["ReportRule"][];
+            /**
+             * Changed
+             * @default false
+             */
+            changed: boolean;
+        };
+        /** RuleDiffState */
+        RuleDiffState: {
+            diff: components["schemas"]["RuleDiff"];
+            preview: components["schemas"]["RulePreview"];
+            /**
+             * Note
+             * @default 预评估按当前生效规则重新推导，不修改报告规则快照、复核历史和版本号
+             */
+            note: string;
+        };
+        /**
+         * RuleImpact
+         * @description 新规则对现有报告的潜在影响预评估，不修改已有报告
+         */
+        RuleImpact: {
+            /**
+             * Factor
+             * @enum {string}
+             */
+            factor: "关联部门" | "精度" | "规模" | "深度" | "覆盖度" | "重要性" | "事件场景" | "脱敏" | "字段关联" | "其他";
+            /** Match */
+            match: string;
+            /**
+             * Effect
+             * @enum {string}
+             */
+            effect: "提级" | "转复核" | "说明";
+            /** Demo */
+            demo: boolean;
+            /** Matchedreports */
+            matchedReports?: components["schemas"]["RuleImpactReport"][];
+            /**
+             * Matchedcount
+             * @default 0
+             */
+            matchedCount: number;
+            /** Conflicts */
+            conflicts?: components["schemas"]["ReportRule"][];
+            /**
+             * Note
+             * @default 规则只影响之后新建的报告；预评估仅按现有报告上下文计算潜在命中，不修改规则快照和复核历史
+             */
+            note: string;
+        };
+        /** RuleImpactReport */
+        RuleImpactReport: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Status */
+            status: string;
+            /** Grade */
+            grade?: number | null;
+            /**
+             * Path
+             * @default
+             */
+            path: string;
+            /**
+             * Demo
+             * @default false
+             */
+            demo: boolean;
+        };
+        /**
+         * RulePreview
+         * @description 按当前生效规则重新推导的报告结论预评估，不写入报告
+         */
+        RulePreview: {
+            /** Grade */
+            grade?: number | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "已匹配" | "待复核" | "已复核";
+            /**
+             * Path
+             * @default
+             */
+            path: string;
+            /**
+             * Changedgrade
+             * @default false
+             */
+            changedGrade: boolean;
+            /**
+             * Changedstatus
+             * @default false
+             */
+            changedStatus: boolean;
+        };
         /** RunRequest */
         RunRequest: {
             /** Rows */
@@ -2398,6 +2554,37 @@ export interface operations {
             };
         };
     };
+    report_rule_diff_api_reports__report_id__rule_diff_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleDiffState"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     review_report_api_reports__report_id__reviews_post: {
         parameters: {
             query?: never;
@@ -2813,6 +3000,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReportRule"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_report_rule_api_report_rules_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRuleRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleImpact"];
                 };
             };
             /** @description Validation Error */

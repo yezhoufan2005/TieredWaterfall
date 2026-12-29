@@ -27,6 +27,8 @@ export type ReportMetadataRequest = Schemas['ReportMetadataRequest']
 export type ReportRule = Schemas['ReportRule']
 export type ReportRuleRequest = Schemas['ReportRuleRequest']
 export type ReportRuleDisableRequest = Schemas['ReportRuleDisableRequest']
+export type RuleDiffState = Schemas['RuleDiffState']
+export type RuleImpact = Schemas['RuleImpact']
 export type ReportModelState = Schemas['ReportModelState']
 export type ReportCallRecord = Schemas['ReportCallRecord']
 export type ReportAdoptRequest = Schemas['ReportAdoptRequest']
@@ -220,6 +222,16 @@ export async function listReportRules(demo = false): Promise<ReportRule[]> {
 
 export async function createReportRule(body: ReportRuleRequest): Promise<ReportRule> {
   return unwrap(await api.POST('/api/report-rules', { body }))
+}
+
+export async function previewReportRule(body: ReportRuleRequest): Promise<RuleImpact> {
+  return unwrap(await api.POST('/api/report-rules/preview', { body }))
+}
+
+export async function getReportRuleDiff(report_id: number): Promise<RuleDiffState> {
+  return unwrap(await api.GET('/api/reports/{report_id}/rule-diff', {
+    params: { path: { report_id } },
+  }))
 }
 
 export async function disableReportRule(rule_id: number, body: ReportRuleDisableRequest): Promise<ReportRule> {

@@ -156,8 +156,8 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
     return output.getvalue()
 
 
-def export_report_excel(report, rows: list[RecordRow]) -> bytes:
-    """导出报告级结论、调整依据和字段级证据，供人工复核与归档"""
+def export_report_excel(report, rows: list[RecordRow], rule_diff=None) -> bytes:
+    """导出报告级结论、调整依据、规则版本差异和字段级证据，供人工复核与归档"""
     book = Workbook()
     summary = book.active
     summary.title = "报告结论"
@@ -194,7 +194,7 @@ def export_report_excel(report, rows: list[RecordRow]) -> bytes:
     for path in report.conclusion.paths:
         summary.append([path])
     summary.append([])
-    summary.append(["调整规则", "效果", "原级别", "新级别", "原因", "标准依据"])
+    summary.append(["调整规则", "效果", "调整前级别", "调整后级别", "原因", "标准依据", "冲突细分"])
     for item in report.conclusion.adjustments:
         summary.append(
             [
@@ -204,6 +204,7 @@ def export_report_excel(report, rows: list[RecordRow]) -> bytes:
                 item.toGrade,
                 item.reason,
                 item.standard,
+                item.conflictKind,
             ]
         )
     summary.append([])
@@ -253,6 +254,40 @@ def export_report_excel(report, rows: list[RecordRow]) -> bytes:
                 rule.approver,
             ]
         )
+    summary.append([])
+    if rule_diff is not None:
+        summary.append(["规则版本差异", "预评估不修改报告规则快照、复核历史和版本号"])
+        summary.append(["冻结规则版本", rule_diff.diff.frozenVersion])
+        summary.append(["当前生效规则版本", rule_diff.diff.currentVersion])
+        summary.append(
+            [
+                "新增规则",
+                "；".join(f"#{r.id} {r.name}（{r.effect}）" for r in rule_diff.diff.added) or None,
+            ]
+        )
+        summary.append(
+            [
+                "停用或变化规则",
+                "；".join(f"#{r.id} {r.name}（{r.effect}）" for r in rule_diff.diff.removed)
+                or None,
+            ]
+        )
+        summary.append(
+            [
+                "未变化规则",
+                "；".join(f"#{r.id} {r.name}（{r.effect}）" for r in rule_diff.diff.unchanged)
+                or None,
+            ]
+        )
+        summary.append(["按当前规则预评估级别", rule_diff.preview.grade])
+        summary.append(["按当前规则预评估状态", rule_diff.preview.status])
+        summary.append(
+            [
+                "预评估与当前结论差异",
+                f"级别{'变化' if rule_diff.preview.changedGrade else '未变化'}；状态{'变化' if rule_diff.preview.changedStatus else '未变化'}",
+            ]
+        )
+        summary.append(["预评估说明", rule_diff.note])
     summary.append([])
     summary.append(["报告文档", "格式", "状态", "页数", "章节数", "表格数", "解析问题"])
     for document in report.documents:

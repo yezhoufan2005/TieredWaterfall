@@ -3,10 +3,12 @@ import { Button, Input, InputNumber, Modal, Segmented, Select, Switch, message }
 import { ArrowLeft, Bot, CheckCheck, Download, FileText, History, PencilLine, Plus, RefreshCw, Send, ShieldCheck, Trash2 } from 'lucide-react'
 import {
   adoptReportCandidate, createReport, createReportRule, disableReportRule, getReport, getReportModel,
-  listReportRules, listReports, listReportTemplates, listTasks, reportModelCalls, reportModelOutbound, reviewReport,
-  retryReportParseJob, runReportModel, saveSettings, updateReportMetadata, uploadReportDocument,
+  getReportRuleDiff, listReportRules, listReports, listReportTemplates, listTasks, previewReportRule,
+  reportModelCalls, reportModelOutbound, reviewReport, retryReportParseJob, runReportModel, saveSettings,
+  updateReportMetadata, uploadReportDocument,
   type ModelSettings, type Report, type ReportCallRecord, type ReportMetadata, type ReportModelState,
-  type ReportRule, type ReportSummary, type ReportTemplate, type TaskSummary,
+  type ReportRule, type ReportSummary, type ReportTemplate, type RuleDiffState, type RuleImpact,
+  type TaskSummary,
 } from './api'
 
 type ContextItem = NonNullable<ReportMetadata['context']>[number]
@@ -209,6 +211,12 @@ function RulesDialog({ close }: { close: () => void }) {
   const [stopping, setStopping] = useState<{rule: ReportRule; by: string; reason: string}>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [impact, setImpact] = useState<RuleImpact>()
+
+  function changeForm(patch: Partial<RuleForm>) {
+    setForm({...form, ...patch})
+    setImpact(undefined)
+  }
 
   async function refresh() {
     setRules(await listReportRules(false))
@@ -227,6 +235,20 @@ function RulesDialog({ close }: { close: () => void }) {
     setError('')
     try { await action(); await refresh() } catch (e) {
       setError(e instanceof Error ? e.message : '请求失败')
+    } finally { setBusy(false) }
+  }
+
+  async function preview() {
+    setBusy(true)
+    setError('')
+    try {
+      setImpact(await previewReportRule({
+        name: form.name.trim(), factor: form.factor, match: form.match.trim(), effect: form.effect,
+        reason: form.reason.trim(), standard: form.standard.trim(), approver: form.approver.trim(),
+        origin: form.origin.trim(), demo: false,
+      }))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '规则影响预评估失败')
     } finally { setBusy(false) }
   }
 
@@ -264,25 +286,40 @@ function RulesDialog({ close }: { close: () => void }) {
     </div>}
     <div className="context-head"><strong>批准新规则</strong></div>
     <div className="report-form-grid">
-      <label>规则名称<Input value={form.name} onChange={e => setForm({...form, name: e.target.value})}/></label>
-      <label>命中要素<Select value={form.factor} onChange={next => setForm({...form, factor: next})}
+      <label>规则名称<Input value={form.name} onChange={e => changeForm({name: e.target.value})}/></label>
+      <label>命中要素<Select value={form.factor} onChange={next => changeForm({factor: next})}
         options={ruleFactors.map(name => ({value: name, label: name}))}/></label>
-      <label>命中文本<Input value={form.match} onChange={e => setForm({...form, match: e.target.value})}/></label>
-      <label>效果<Select value={form.effect} onChange={next => setForm({...form, effect: next})}
+      <label>命中文本<Input value={form.match} onChange={e => changeForm({match: e.target.value})}/></label>
+      <label>效果<Select value={form.effect} onChange={next => changeForm({effect: next})}
         options={ruleEffects.map(name => ({value: name, label: name}))}/></label>
-      <label>审批人<Input value={form.approver} onChange={e => setForm({...form, approver: e.target.value})}/></label>
-      <label>标准依据<Input value={form.standard} onChange={e => setForm({...form, standard: e.target.value})}
+      <label>审批人<Input value={form.approver} onChange={e => changeForm({approver: e.target.value})}/></label>
+      <label>标准依据<Input value={form.standard} onChange={e => changeForm({standard: e.target.value})}
         placeholder="SL/T 864—2026 第 6.4 节"/></label>
     </div>
-    <label>规则依据<Input.TextArea rows={2} value={form.reason} onChange={e => setForm({...form, reason: e.target.value})}/></label>
-    <label>来源/批准场景<Input value={form.origin} onChange={e => setForm({...form, origin: e.target.value})}/></label>
-    <Button type="primary" style={{marginTop: 10}} loading={busy} disabled={!valid}
-      onClick={() => void submit(async () => {
-        await createReportRule({...form, name: form.name.trim(), match: form.match.trim(),
-          reason: form.reason.trim(), approver: form.approver.trim(), standard: form.standard.trim(),
-          origin: form.origin.trim(), demo: false})
-        setForm(emptyRule())
-      })}>批准规则</Button>
+    <label>规则依据<Input.TextArea rows={2} value={form.reason} onChange={e => changeForm({reason: e.target.value})}/></label>
+    <label>来源/批准场景<Input value={form.origin} onChange={e => changeForm({origin: e.target.value})}/></label>
+    <div className="report-actions">
+      <Button style={{marginTop: 10}} loading={busy} disabled={!valid} onClick={() => void preview()}>影响预评估</Button>
+      <Button type="primary" style={{marginTop: 10}} loading={busy} disabled={!valid}
+        onClick={() => void submit(async () => {
+          await createReportRule({...form, name: form.name.trim(), match: form.match.trim(),
+            reason: form.reason.trim(), approver: form.approver.trim(), standard: form.standard.trim(),
+            origin: form.origin.trim(), demo: false})
+          setForm(emptyRule())
+          setImpact(undefined)
+        })}>批准规则</Button>
+    </div>
+    {impact && <div className="entry">
+      <strong>影响预评估：潜在匹配现有报告 {impact.matchedCount} 份</strong>
+      <p className="muted">{impact.note}</p>
+      {(impact.matchedReports ?? []).slice(0, 10).map(item => <p key={item.id}>
+        #{item.id} {item.name} · {item.grade ?? '–'} 级 · {item.status}
+      </p>)}
+      {(impact.matchedReports ?? []).length > 10 && <p className="muted">仅显示前 10 份</p>}
+      {(impact.conflicts ?? []).length > 0 && <p className="notice">
+        与现有生效规则效果冲突：{(impact.conflicts ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}
+      </p>}
+    </div>}
   </Modal>
 }
 
@@ -505,6 +542,7 @@ export function Reports({ taskId }: { taskId: number }) {
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<Dialog>()
   const [uploading, setUploading] = useState(false)
+  const [ruleDiff, setRuleDiff] = useState<RuleDiffState>()
   const [toast, context] = message.useMessage()
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -544,6 +582,18 @@ export function Reports({ taskId }: { taskId: number }) {
   }, [selected])
 
   const selectedId = selected?.id
+  const selectedVersion = selected?.version
+  useEffect(() => {
+    if (selectedId === undefined) return
+    let cancelled = false
+    getReportRuleDiff(selectedId).then(next => {
+      if (!cancelled) setRuleDiff(next)
+    }).catch(() => {
+      if (!cancelled) setRuleDiff(undefined)
+    })
+    return () => { cancelled = true }
+  }, [selectedId, selectedVersion])
+
   const parsing = (selected?.parseJobs ?? []).some(job => job.status === '排队中' || job.status === '解析中')
   useEffect(() => {
     if (selectedId === undefined || !parsing) return
@@ -671,7 +721,7 @@ export function Reports({ taskId }: { taskId: number }) {
             <h4><PencilLine size={16}/>调整依据</h4>
             {(conclusion.adjustments ?? []).length === 0 && <p className="muted">未触发额外调整，报告级别取字段最高级别</p>}
             {(conclusion.adjustments ?? []).map((item, index) => <div className="entry" key={`${item.ruleId}:${index}`}>
-              <strong>{item.ruleId} · {item.title} · {item.effect}{item.fromGrade !== null && item.toGrade !== null && item.fromGrade !== item.toGrade ? `（${item.fromGrade} → ${item.toGrade} 级）` : ''}</strong>
+              <strong>{item.ruleId} · {item.title} · {item.effect}{item.conflictKind ? ` · ${item.conflictKind}` : ''}{item.fromGrade !== null && item.toGrade !== null && item.fromGrade !== item.toGrade ? `（${item.fromGrade} → ${item.toGrade} 级）` : ''}</strong>
               <p>{item.reason}</p><small>{item.standard}</small>
             </div>)}
           </section>
@@ -758,6 +808,15 @@ export function Reports({ taskId }: { taskId: number }) {
                 </details>}
               </div>)}
           </section>
+          {ruleDiff && (ruleDiff.diff.changed || ruleDiff.preview.changedGrade || ruleDiff.preview.changedStatus) && <section>
+            <h4><ShieldCheck size={16}/>规则版本差异</h4>
+            <p className="source">冻结规则版本 {ruleDiff.diff.frozenVersion} · 当前生效规则版本 {ruleDiff.diff.currentVersion}</p>
+            {(ruleDiff.diff.added ?? []).length > 0 && <p>新增规则：{(ruleDiff.diff.added ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
+            {(ruleDiff.diff.removed ?? []).length > 0 && <p>停用或变化规则：{(ruleDiff.diff.removed ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
+            {(ruleDiff.diff.unchanged ?? []).length > 0 && <p>未变化规则：{(ruleDiff.diff.unchanged ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
+            <p>按当前生效规则预评估：{ruleDiff.preview.grade ?? '–'} 级 · {ruleDiff.preview.status}（级别{ruleDiff.preview.changedGrade ? '变化' : '未变化'}，状态{ruleDiff.preview.changedStatus ? '变化' : '未变化'}）</p>
+            <p className="muted">{ruleDiff.note}</p>
+          </section>}
           <section>
             <h4><FileText size={16}/>模板检查</h4>
             {!selected.template ? <p className="muted">未指定报告类型模板</p> : <>
