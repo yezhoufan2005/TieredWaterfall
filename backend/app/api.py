@@ -219,6 +219,21 @@ class BatchResult(BaseModel):
     skipped: dict[int, str]
 
 
+class BatchReviewRequest(BaseModel):
+    """批量复核统一选定分类路径和级别，仅对候选唯一且一致的行生效"""
+
+    model_config = ConfigDict(extra="forbid")
+    rows: list[int] = Field(min_length=1, max_length=MAX_ROWS)
+    path: Text
+    grade: int = Field(ge=1, le=5, strict=True)
+    reason: Text
+
+
+class BatchReviewResult(BaseModel):
+    reviewed: list[RecordRow]
+    skipped: dict[int, str]
+
+
 class SPAStaticFiles(StaticFiles):
     """前端使用路径路由，构建产物中不存在的页面路径回落到 index.html"""
 
@@ -766,6 +781,56 @@ def create_app(
             raise HTTPException(404, "未找到该字段") from exc
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    @app.post("/api/tasks/{task_id}/reviews/batch")
+    def review_batch(task_id: int, request: BatchReviewRequest) -> BatchReviewResult:
+        """批量复核逐行校验，仅记录明确一致的行，其余给出原因不默认处理"""
+        task = get_task(task_id)
+        allowed = allowed_paths(task.catalog)
+        limit = allowed.get(request.path)
+        if limit is None:
+            raise HTTPException(422, "分类路径不在当前目录的可选范围内")
+        if request.grade < limit.minimum:
+            raise HTTPException(422, f"级别低于该路径的最低 {limit.minimum} 级")
+        rows = {r.id: r for r in task.rows}
+        reviewed, skipped = [], {}
+        for row_id in dict.fromkeys(request.rows):
+            row = rows.get(row_id)
+            if row is None:
+                skipped[row_id] = "未找到该字段"
+            elif row.status == "已复核":
+                skipped[row_id] = "已复核"
+            elif not row.term:
+                skipped[row_id] = "术语未确认"
+            elif row.relatedTerm:
+                skipped[row_id] = "存在同名候选需逐条核对"
+            elif len(row.candidates) > 1:
+                skipped[row_id] = "存在多条规则需逐条核对"
+            elif not row.candidates:
+                skipped[row_id] = "无匹配候选"
+            else:
+                candidate = row.candidates[0]
+                if candidate.path != request.path or candidate.grade != request.grade:
+                    skipped[row_id] = "候选与所选分类不一致"
+                elif candidate.reference:
+                    skipped[row_id] = "仅标准参考需逐条核对"
+                else:
+                    change = ReviewRequest(
+                        version=len(row.history),
+                        term=row.term,
+                        reason=request.reason,
+                        choice=0,
+                    )
+                    try:
+                        updated = app.state.store.review(task.id, row_id, change)
+                    except Conflict:
+                        skipped[row_id] = "记录已更新"
+                    except (LookupError, ValueError):
+                        skipped[row_id] = "无法复核"
+                    else:
+                        rows[row_id] = updated
+                        reviewed.append(updated)
+        return BatchReviewResult(reviewed=reviewed, skipped=skipped)
 
     @app.get("/api/rules")
     def list_rules(demo: bool = False) -> list[ProjectRule]:

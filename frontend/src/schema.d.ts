@@ -479,6 +479,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{task_id}/reviews/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Batch
+         * @description 批量复核逐行校验，仅记录明确一致的行，其余给出原因不默认处理
+         */
+        post: operations["review_batch_api_tasks__task_id__reviews_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/rules": {
         parameters: {
             query?: never;
@@ -774,6 +794,29 @@ export interface components {
         BatchResult: {
             /** Adopted */
             adopted: components["schemas"]["RecordRow"][];
+            /** Skipped */
+            skipped: {
+                [key: string]: string;
+            };
+        };
+        /**
+         * BatchReviewRequest
+         * @description 批量复核统一选定分类路径和级别，仅对候选唯一且一致的行生效
+         */
+        BatchReviewRequest: {
+            /** Rows */
+            rows: number[];
+            /** Path */
+            path: string;
+            /** Grade */
+            grade: number;
+            /** Reason */
+            reason: string;
+        };
+        /** BatchReviewResult */
+        BatchReviewResult: {
+            /** Reviewed */
+            reviewed: components["schemas"]["RecordRow"][];
             /** Skipped */
             skipped: {
                 [key: string]: string;
@@ -3201,6 +3244,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RecordRow"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    review_batch_api_tasks__task_id__reviews_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchReviewResult"];
                 };
             };
             /** @description Validation Error */
