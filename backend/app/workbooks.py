@@ -156,9 +156,7 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
     return output.getvalue()
 
 
-def export_report_excel(
-    report, rows: list[RecordRow], rule_diff=None, part: str = "all"
-) -> bytes:
+def export_report_excel(report, rows: list[RecordRow], rule_diff=None, part: str = "all") -> bytes:
     """导出报告级结论、调整依据、规则版本差异和字段级证据，供人工复核与归档
 
     part 为 all 时含两个工作表，conclusion 或 fields 时只导出对应工作表

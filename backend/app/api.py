@@ -408,7 +408,9 @@ def create_app(
             if saved
             else None
         )
-        app.state.runner = Runner(app.state.store, stored_config or (load_config() if model else None))
+        app.state.runner = Runner(
+            app.state.store, stored_config or (load_config() if model else None)
+        )
         vision_engine = vision if vision is not None else (load_vision() if model else None)
         app.state.vision = vision_engine
         app.state.parse_queue = ParseQueue(
@@ -1214,7 +1216,9 @@ def create_app(
         return BatchResult(adopted=adopted, skipped=skipped)
 
     @app.get("/api/tasks/{task_id}/export", response_class=Response)
-    def export(task_id: int, rows: str | None = Query(default=None, pattern=r"^\d+(,\d+)*$")) -> Response:
+    def export(
+        task_id: int, rows: str | None = Query(default=None, pattern=r"^\d+(,\d+)*$")
+    ) -> Response:
         """导出字段核对结果 XLSX；rows 为来源序号列表时只导出所选字段"""
         task = get_task(task_id)
         selected = task.rows

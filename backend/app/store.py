@@ -219,7 +219,9 @@ class Store:
             if exists is None:
                 raise LookupError("任务不存在")
             referenced = conn.scalar(
-                select(func.count()).select_from(self.reports).where(self.reports.c.task_id == task_id)
+                select(func.count())
+                .select_from(self.reports)
+                .where(self.reports.c.task_id == task_id)
             )
             if referenced:
                 raise Conflict("该字段任务已被报告任务引用，无法删除")
@@ -230,7 +232,9 @@ class Store:
                 conn.execute(self.calls.delete().where(self.calls.c.run_id.in_(run_ids)))
                 conn.execute(self.runs.delete().where(self.runs.c.id.in_(run_ids)))
             conn.execute(self.calls.delete().where(self.calls.c.task_id == task_id))
-            conn.execute(self.suggestion_table.delete().where(self.suggestion_table.c.task_id == task_id))
+            conn.execute(
+                self.suggestion_table.delete().where(self.suggestion_table.c.task_id == task_id)
+            )
             conn.execute(self.records.delete().where(self.records.c.task_id == task_id))
             conn.execute(self.tasks.delete().where(self.tasks.c.id == task_id))
 
@@ -876,7 +880,9 @@ class Store:
         """本机保存的模型服务配置，未保存过时为 None"""
         with self.engine.connect() as conn:
             value = conn.scalar(
-                select(self.settings_table.c.value).where(self.settings_table.c.key == "modelConfig")
+                select(self.settings_table.c.value).where(
+                    self.settings_table.c.key == "modelConfig"
+                )
             )
         return value or None
 
