@@ -132,13 +132,13 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 
 | 分组 | 接口 |
 |---|---|
-| 健康与预览 | `GET /api/health`、`POST /api/preview`、`GET /api/tendencies` |
-| 任务与记录 | `POST /api/tasks`、`GET /api/tasks`、`GET /api/tasks/latest`、`GET /api/tasks/{id}` |
-| 复核与术语 | `POST /api/tasks/{id}/rows/{row}/reviews` |
+| 健康与预览 | `GET /api/health`、`GET /api/features`、`GET /api/catalog`、`GET /api/evaluation`、`POST /api/preview`、`GET /api/tendencies` |
+| 任务与记录 | `POST /api/tasks`、`GET /api/tasks`、`GET /api/tasks/latest`、`GET /api/tasks/{id}`、`DELETE /api/tasks/{id}` |
+| 复核与术语 | `POST /api/tasks/{id}/rows/{row}/reviews`、`POST /api/tasks/{id}/reviews/batch` |
 | 项目规则 | `GET /api/rules`、`POST /api/tasks/{id}/rows/{row}/rules`、`POST /api/rules/{rule}/disable` |
-| 模型建议 | `GET /api/model`、`PUT /api/model/settings`、`GET/POST/DELETE /api/tasks/{id}/model`、`GET /api/tasks/{id}/model/usage`、`POST /api/tasks/{id}/rows/{row}/adopt`、`POST /api/tasks/{id}/adopt`、`GET /api/tasks/{id}/rows/{row}/calls`、`GET /api/tasks/{id}/rows/{row}/outbound` |
+| 模型建议 | `GET /api/model`、`PUT /api/model/settings`、`PUT /api/model/config`、`GET/POST/DELETE /api/tasks/{id}/model`、`GET /api/tasks/{id}/model/usage`、`POST /api/tasks/{id}/rows/{row}/adopt`、`POST /api/tasks/{id}/adopt`、`GET /api/tasks/{id}/rows/{row}/calls`、`GET /api/tasks/{id}/rows/{row}/outbound` |
 | 导出 | `GET /api/tasks/{id}/export` |
-| 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export` |
+| 报告级 | `POST /api/reports`、`GET /api/reports`、`GET /api/reports/{id}`、`DELETE /api/reports/{id}`、`PUT /api/reports/{id}/metadata`、`POST /api/reports/{id}/reviews`、`GET /api/reports/{id}/export`、`POST /api/reports/export` |
 | 报告级项目规则 | `GET /api/report-rules`、`POST /api/report-rules`、`POST /api/report-rules/{id}/disable`、`POST /api/report-rules/preview`（影响预评估，不写入） |
 | 规则版本差异 | `GET /api/reports/{id}/rule-diff`（冻结快照与当前活跃规则差异及预评估，不修改报告） |
 | 报告模板 | `GET /api/report-templates`（模板目录）；`POST /api/reports` 可传 `templateId` 冻结模板快照 |
@@ -180,7 +180,7 @@ sequenceDiagram
 - 程序约束：路径必须原样出自规则库或标准参考，级别不低于最低参考，证据编号必须存在；违反时带错误重做一轮，仍不合格记为失败。缺少降级依据时取规则库同路径常用级别。
 - 预算按 token 计，单日按本机自然日；开启后任一项用尽即停止发起新调用。
 - 断网、鉴权失败与字段无关，整批标为“已中断”，已写库的建议保留，重新发起时跳过仍有效的行。
-- 密钥只从环境变量或本机 `.env` 读取，不进入日志、数据库或导出。
+- 密钥从环境变量、本机 `.env` 或页面保存的本机库模型配置读取，不进入日志或导出。
 
 外发契约、审查和采纳规则见 ADR 0004；提示版本常量在 `backend/app/suggestions.py` 的 `PROMPT_VERSION`。
 
@@ -188,18 +188,21 @@ sequenceDiagram
 
 | 文件 | 职责 |
 |---|---|
-| `frontend/src/main.tsx` | 工作台状态、筛选与分页、地址同步、快捷键、演示引导控制、各对话框挂载 |
+| `frontend/src/main.tsx` | 入口与路由挂载 |
+| `frontend/src/app/` | 应用外壳（左侧导航、路径栏）、命令面板、功能开关、路由与旧链接重定向 |
+| `frontend/src/pages/` | 页面：首页、字段任务列表、字段工作台、标准与规则、模型与评估 |
 | `frontend/src/Details.tsx` | 字段详情：术语与来源、标准原表条目、分类候选与状态、复核记录、批准项目规则入口 |
-| `frontend/src/Dialogs.tsx` | 导入预览、人工复核与术语修正、批准与停用项目规则、标准与规则检索、历史任务 |
+| `frontend/src/Batch.tsx` | 字段工作台多选批量操作栏（批量采纳、批量复核、导出所选） |
+| `frontend/src/Dialogs.tsx` | 导入预览、人工复核与术语修正、批准与停用项目规则、标准与规则检索、覆盖提示 |
 | `frontend/src/Model.tsx` | 模型批量运行、设置、批量采纳、单条采纳、外发证据预览与调用记录回看 |
 | `frontend/src/Guide.tsx` | 6 步合成样例演示引导，说明由当前行判定结果生成 |
-| `frontend/src/presentation.ts` | 投屏模式切换：放大引导文案并尝试全屏，偏好存本机浏览器 |
-| `frontend/src/pages/` | 产品化页面：首页、字段任务列表、字段工作台、标准与规则、模型与评估、任务历史、演示模式 |
 | `frontend/src/reports/` | 报告工作台拆分：对话框、详情面板、报告规则、模型辅助和报告演示引导 |
 | `frontend/src/evaluation.tsx` | 本地评估摘要卡片与模型评估中心摘要面板，只读展示指标摘要 |
+| `frontend/src/ui.tsx`、`dialog.tsx` | 公共界面组件与对话框封装 |
+| `frontend/src/search.ts` | 字段清单检索与筛选匹配 |
 | `frontend/src/api.ts` | OpenAPI 类型客户端封装，类型来自 `schema.d.ts` |
 | `frontend/src/csv.ts` | CSV 解析与导出 |
-| `frontend/src/samples.ts` | 12 条合成样例字段 |
+| `frontend/src/samples.ts` | 12 条合成样例字段与样例报告 |
 | `frontend/src/style.css` | 响应式布局，覆盖投影、桌面与 390 px 窄屏 |
 
 界面以投影和桌面为主（1366×768、1440×900），窄屏保障核心结果可查。筛选、搜索、页码、选中行和演示步骤写入 URL 查询参数，刷新或从历史任务返回时恢复。表格每页 100 行，列表内可横向滚动，页面整体不横向溢出。状态使用文字和颜色双重表达，字段代码使用等宽字体。
@@ -220,6 +223,9 @@ sequenceDiagram
 | `scripts/regress_full.py` | 全量流程、恢复和导出回归 |
 | `scripts/export_experiments.py` | 汇总 `docs/experiments/runs.csv` |
 | `scripts/release_smoke.py` | 发布镜像内容检查与离线冒烟 |
+| `scripts/evaluate_reports.py` | 报告级基准、模板、人工核对子集与公开结构评估 |
+| `scripts/sync_report_subset.py` | 从本机库同步已复核的报告子集供评估 |
+| `scripts/dev.py` | 本地开发一条命令启动 uvicorn 与 Vite |
 
 评估协议要求先在开发集调参、冻结后再对内部留出集评分；留出集 v2 后只作回归对照。推断与标签读取隔离，报告和缓存留在本机，公开仓库只保留聚合结果 `runs.csv`。指标与各轮结果见[评估文档](evaluation.md)。
 

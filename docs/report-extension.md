@@ -186,7 +186,7 @@ GB/T 43697—2024 同样将领域、群体、区域、精度、规模、深度�
 
 ## 10. M6.2 实现记录（2026-12-28）
 
-报告工作台已接入现有字段工作台，[Reports.tsx](../frontend/src/Reports.tsx) 提供报告列表、报告详情、结论面板、调整依据、证据链、上下文、复核记录和导出；可从主工作台“报告工作台”进入，也可通过 `?view=reports&report=编号` 或 `?view=reports&task=编号` 定位。支持新建报告（关联字段任务和填写元数据/上下文）、调整报告上下文与场景、人工确认/调整/转复核和导出 XLSX。
+报告工作台位于报告任务导航，[Reports.tsx](../frontend/src/Reports.tsx) 与 [reports/](../frontend/src/reports/) 提供报告列表、报告详情、结论面板、调整依据、证据链、上下文、复核记录、报告规则、模型辅助、解析任务和导出；路径为 `/reports`、`/reports/:id`，旧链接 `?view=reports&report=编号`、`?view=reports&task=编号` 与 `/reports?task=编号` 会定位到对应报告或预选字段任务。支持新建报告（关联字段任务和填写元数据/上下文）、调整报告上下文与场景、人工确认/调整/转复核和导出 XLSX。
 
 后端补充 `PUT /api/reports/{id}/metadata`，上下文修改后重新推导报告结论并将元数据纳入 `report_fingerprint`，使旧复核失效；复核接口改为按报告版本号校验并发。浏览器 E2E [report.spec.ts](../frontend/e2e/report.spec.ts) 覆盖创建、上下文调整触发 R2 组合放大、人工复核、刷新保持、字段结果修改后待复核和导出。章节/表格/字段视图和更完整的敏感性分析待 M6.4 文本与结构解析后补齐。
 
