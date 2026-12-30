@@ -580,8 +580,6 @@ def create_app(
             task = app.state.store.get(request.taskId)
             if task is None:
                 raise HTTPException(404, "字段任务不存在")
-            if (task.catalog.base == CATALOG.version) != request.demo:
-                raise HTTPException(422, "字段任务与报告任务的目录分区不一致")
             task_id = task.id
         try:
             return app.state.store.create_report(

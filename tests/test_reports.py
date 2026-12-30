@@ -236,7 +236,7 @@ def test_report_export_contains_summary_and_fields(client):
     )
 
 
-def test_report_creation_validates_template_and_partition(client):
+def test_report_creation_validates_template_before_creating_task(client):
     before = len(client.get("/api/tasks").json())
     invalid = client.post(
         "/api/reports",
@@ -250,16 +250,6 @@ def test_report_creation_validates_template_and_partition(client):
     )
     assert invalid.status_code == 422
     assert len(client.get("/api/tasks").json()) == before
-
-    real = client.post(
-        "/api/tasks",
-        json={"name": "真实分区", "fields": [field(2, "ST_SED_R", "S")], "demo": False},
-    ).json()
-    mismatch = client.post(
-        "/api/reports",
-        json={"name": "分区不一致", "metadata": metadata(), "taskId": real["id"], "demo": True},
-    )
-    assert mismatch.status_code == 422
 
 
 def test_rule_preview_ignores_invalid_field_associations(client):
