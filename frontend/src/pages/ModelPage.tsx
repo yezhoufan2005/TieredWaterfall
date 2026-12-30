@@ -25,7 +25,7 @@ function ModelConfigDialog({ status, close, saved }: {
   close: () => void
   saved: (next: ModelStatus) => void
 }) {
-  const initial = { baseUrl: status.baseUrl, model: status.model, apiKey: '', proxy: '' }
+  const initial = { baseUrl: status.baseUrl, model: status.model, apiKey: '', proxy: status.proxy ?? '' }
   const [form, setForm] = useState(initial)
   const [saving, setSaving] = useState(false)
   const [toast, context] = message.useMessage()

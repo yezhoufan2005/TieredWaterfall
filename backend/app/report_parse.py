@@ -64,10 +64,6 @@ class ParseQueue:
         self._schedule(job.id, job.filename, content, job.timeoutSeconds or self.timeout_seconds)
         return self.store.get_parse_job(job_id) or job
 
-    def has_content(self, job_id: int) -> bool:
-        with self._lock:
-            return job_id in self._contents
-
     def shutdown(self) -> None:
         self._executor.shutdown(wait=False, cancel_futures=True)
         with self._lock:
@@ -116,6 +112,7 @@ class ParseQueue:
         try:
             document = future.result(timeout=timeout)
         except FutureTimeoutError:
+            future.cancel()
             self._fail(
                 job_id,
                 attempt,
@@ -134,7 +131,12 @@ class ParseQueue:
         try:
             report = self.store.add_report_document(current.reportId, document)
         except LookupError:
+            with self._lock:
+                self._contents.pop(job_id, None)
             self._fail(job_id, attempt, "报告不存在，解析结果未保存", started)
+            return
+        except Exception as exc:  # noqa: BLE001
+            self._fail(job_id, attempt, f"解析结果保存失败：{exc}", started)
             return
         saved = report.documents[-1] if report.documents else document
         finished = datetime.now(UTC)

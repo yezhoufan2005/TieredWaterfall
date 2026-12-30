@@ -754,8 +754,6 @@ def _parse_image(
         document.status = "部分解析"
     elif not document.issues:
         document.issues.append("图片未配置 OCR 与视觉模型引擎，需人工补录")
-    elif ocr is None and vision is None:
-        document.issues.append("图片未配置 OCR 与视觉模型引擎，需 OCR 或人工补录")
     return document
 
 

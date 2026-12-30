@@ -265,6 +265,13 @@ def test_adopt_rejects_metadata_limits_without_truncating():
     with pytest.raises(ValueError, match="长度上限"):
         adopt_candidate(long_region, region_candidate, suggestion, "核对原文")
 
+    filled = ReportMetadata.model_validate(
+        metadata(sceneProfile={"coverage": {"value": "人工填写覆盖度", "source": "报告说明"}})
+    )
+    coverage = ReportCandidate(kind="覆盖度", value="全国", reason="测试", evidence_ids=["D1"])
+    with pytest.raises(ValueError, match="已有取值"):
+        adopt_candidate(filled, coverage, suggestion, "核对原文")
+
 
 def test_candidate_check_and_dedup():
     evidence = {"D1": "章节：流域概况；覆盖示例流域"}

@@ -586,9 +586,6 @@ class Store:
             )
         return job
 
-    def list_parse_jobs(self, report_id: int) -> list[ParseJob]:
-        return self._parse_jobs(report_id)
-
     def add_report_document(self, report_id: int, document: ReportDocument) -> Report:
         """保存解析后的报告文档，并推进报告版本以使旧复核失效"""
         with self.engine.begin() as conn:
@@ -694,11 +691,13 @@ class Store:
                     "disabledReason": request.reason,
                 }
             )
-            conn.execute(
+            result = conn.execute(
                 table.update()
                 .where(table.c.id == rule_id, table.c.disabled_at.is_(None))
                 .values(disabled_at=now, payload=rule.model_dump(mode="json"))
             )
+            if result.rowcount == 0:
+                raise Conflict("该规则已停用")
         return rule
 
     def add_rule(self, rule: dict) -> ProjectRule:
@@ -754,11 +753,13 @@ class Store:
             rule = rule.model_copy(
                 update={"disabledAt": now, "disabledBy": by, "disabledReason": reason}
             )
-            conn.execute(
+            result = conn.execute(
                 table.update()
                 .where(table.c.id == rule_id, table.c.disabled_at.is_(None))
                 .values(disabled_at=now, payload=rule.model_dump(mode="json"))
             )
+            if result.rowcount == 0:
+                raise Conflict("该报告级项目规则已停用")
         return rule
 
     def calls_for(self, task_id: int, source_row: int) -> list[CallRecord]:

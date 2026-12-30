@@ -66,3 +66,16 @@ def test_evaluation_summary_reads_latest_and_omits_raw_cases(tmp_path, monkeypat
         ]
         assert "raw-material" not in json.dumps(data, ensure_ascii=False)
         assert "材料.pdf" not in json.dumps(data, ensure_ascii=False)
+
+
+def test_evaluation_summary_skips_malformed_metrics(tmp_path, monkeypatch):
+    folder = tmp_path / "eval"
+    folder.mkdir()
+    (folder / "broken-metrics.json").write_text(
+        json.dumps({"benchmark": {"cases": 1, "metrics": ["not-a-dict"]}})
+    )
+    monkeypatch.setenv("TW_EVALUATION_DIR", str(folder))
+    with TestClient(create_app(tmp_path / "tasks.db", model=False)) as client:
+        response = client.get("/api/evaluation")
+        assert response.status_code == 200
+        assert response.json()["available"] is False

@@ -268,6 +268,21 @@ def make_task(client):
     return response.json()
 
 
+def test_empty_rows_filters_out_all_and_active_run_blocks_delete(client):
+    import threading
+
+    task = make_task(client)
+    assert client.post(f"/api/tasks/{task['id']}/model", json={"rows": []}).status_code == 202
+    assert wait(client, task["id"])["total"] == 0
+    # 运行中的批次阻止删除任务，避免后台线程写入已删除任务
+    client.app.state.runner.active[task["id"]] = threading.Event()
+    try:
+        blocked = client.delete(f"/api/tasks/{task['id']}")
+        assert blocked.status_code == 409
+    finally:
+        client.app.state.runner.active.pop(task["id"], None)
+
+
 def test_run_adopt_and_stale_suggestions(client):
     task = make_task(client)
     assert client.post(f"/api/tasks/{task['id']}/model", json={}).status_code == 202

@@ -1,12 +1,13 @@
 """OpenAI 兼容的对话接口客户端，只负责传输、重试和用量记录
 
-密钥只从本机环境读取，不写入日志、数据库或错误信息
+密钥来源为本机环境变量、.env 或页面保存的本机库配置；不写入日志或错误信息
 """
 
 import json
 import os
 import time
 from dataclasses import dataclass
+from http.client import HTTPException as HttpException
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import ProxyHandler, Request, build_opener
@@ -123,15 +124,15 @@ class ChatClient:
                     data = json.load(response)
                 break
             except HTTPError as error:
-                if error.code in (401, 403):
-                    raise ServiceError(
-                        f"模型服务拒绝访问（HTTP {error.code}），请检查密钥"
-                    ) from None
-                if error.code not in self.RETRY_STATUS:
-                    raise ModelError(f"模型服务返回 HTTP {error.code}") from None
+                code = error.code
+                error.close()
+                if code in (401, 403):
+                    raise ServiceError(f"模型服务拒绝访问（HTTP {code}），请检查密钥") from None
+                if code not in self.RETRY_STATUS:
+                    raise ModelError(f"模型服务返回 HTTP {code}") from None
                 if attempt == self.retries:
-                    raise ServiceError(f"模型服务暂不可用（HTTP {error.code}）") from None
-            except (URLError, TimeoutError, OSError) as error:
+                    raise ServiceError(f"模型服务暂不可用（HTTP {code}）") from None
+            except (URLError, TimeoutError, OSError, HttpException, UnicodeDecodeError) as error:
                 if attempt == self.retries:
                     reason = "超时" if isinstance(error, TimeoutError) else "网络不可用"
                     if "CERTIFICATE_VERIFY_FAILED" in str(error):

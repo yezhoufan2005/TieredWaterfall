@@ -66,7 +66,7 @@ class Runner:
         left, reason = budget_left(self.store, settings, task_id)
         if left is not None and left <= 0:
             raise ValueError(reason)
-        wanted = set(rows) if rows else None
+        wanted = set(rows) if rows is not None else None
         targets = [
             row
             for row in task.rows
@@ -101,6 +101,10 @@ class Runner:
             stop = self.active.get(task_id)
         if stop:
             stop.set()
+
+    def is_active(self, task_id: int) -> bool:
+        with self.lock:
+            return task_id in self.active
 
     def work(
         self,
