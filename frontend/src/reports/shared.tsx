@@ -2,11 +2,12 @@ import { useEffect, useState } from 'react'
 import { Button, Input, Select } from 'antd'
 import { Plus, Trash2 } from 'lucide-react'
 import type { ReportMetadata } from '../api'
+import { HelpTip, Required } from '../ui'
 
 export type ContextItem = NonNullable<ReportMetadata['context']>[number]
 export type Association = NonNullable<ReportMetadata['associations']>[number]
 export type SceneKey = 'coverage' | 'precision' | 'scale' | 'depth' | 'importance'
-export type ReportDialog = 'create' | 'context' | 'review' | 'rules' | 'assist'
+export type ReportDialog = 'create' | 'context' | 'review' | 'assist' | 'export'
 
 export const contextKinds: ContextItem['kind'][] = [
   '关联部门', '精度', '规模', '深度', '覆盖度', '重要性', '事件场景', '脱敏', '其他',
@@ -44,9 +45,11 @@ export function Elapsed({ start, active }: { start?: string | null; active: bool
   return <>{formatElapsed(ms)}</>
 }
 
-export function MetadataForm({ value, onChange }: {
+export function MetadataForm({ value, onChange, basic, hideTitle }: {
   value: ReportMetadata
   onChange: (next: ReportMetadata) => void
+  basic?: boolean
+  hideTitle?: boolean
 }) {
   const set = <K extends keyof ReportMetadata>(key: K, next: ReportMetadata[K]) =>
     onChange({ ...value, [key]: next })
@@ -63,7 +66,7 @@ export function MetadataForm({ value, onChange }: {
     set('associations', associations.map((item, i) => i === index ? next : item))
   }
   return <div className="report-form">
-    <label>报告标题<Input value={value.title} onChange={e => set('title', e.target.value)} maxLength={256}/></label>
+    {!hideTitle && <label><span className="label-text">报告标题<Required/></span><Input value={value.title} onChange={e => set('title', e.target.value)} maxLength={256}/></label>}
     <div className="report-form-grid">
       <label>报告类型<Input value={value.reportType} onChange={e => set('reportType', e.target.value)} placeholder="年度水资源公报 / 汛情简报"/></label>
       <label>编制单位<Input value={value.issuer} onChange={e => set('issuer', e.target.value)}/></label>
@@ -71,32 +74,35 @@ export function MetadataForm({ value, onChange }: {
       <label>区域<Input value={value.region} onChange={e => set('region', e.target.value)} placeholder="流域或行政区"/></label>
       <label>时间范围<Input value={value.period} onChange={e => set('period', e.target.value)} placeholder="2024年"/></label>
       <label>用途<Input value={value.purpose} onChange={e => set('purpose', e.target.value)}/></label>
-      <label>共享范围<Select value={value.sharingScope} onChange={next => set('sharingScope', next)}
-        options={['内部使用', '跨部门共享', '公开服务', '其他'].map(name => ({ value: name, label: name }))}/></label>
-      <label>发布形式<Select value={value.releaseForm} onChange={next => set('releaseForm', next)}
-        options={['原始明细', '汇总统计', '脱敏结果', '其他'].map(name => ({ value: name, label: name }))}/></label>
+      <label><span className="label-text">共享范围<HelpTip label="共享范围" text="报告数据的共享对象；公开服务可能与较高基线冲突，触发转人工复核"/></span>
+        <Select value={value.sharingScope} onChange={next => set('sharingScope', next)}
+          options={['内部使用', '跨部门共享', '公开服务', '其他'].map(name => ({ value: name, label: name }))}/></label>
+      <label><span className="label-text">发布形式<HelpTip label="发布形式" text="报告对外呈现的形式；脱敏结果可能触发降级候选，需人工确认，不自动降级"/></span>
+        <Select value={value.releaseForm} onChange={next => set('releaseForm', next)}
+          options={['原始明细', '汇总统计', '脱敏结果', '其他'].map(name => ({ value: name, label: name }))}/></label>
     </div>
     <label>报告说明<Input.TextArea rows={2} value={value.description} onChange={e => set('description', e.target.value)} maxLength={2000}/></label>
+    {!basic && <>
     <div className="context-head"><strong>场景画像</strong><span className="muted">定级要素由人工或解析结果填写，保留来源</span></div>
     {sceneKeys.map(([key, label]) => <div className="context-row scene-row" key={key}>
       <span className="context-kind">{label}</span>
       <Input value={scene[key]?.value ?? ''} onChange={e => setScene(key, {value: e.target.value})}
-        placeholder={`${label}取值，例如高精度 / 全流域 / 大规模`}/>
+        placeholder={`${label}取值，例如：高精度 / 全流域 / 大规模`}/>
       <Input value={scene[key]?.source ?? ''} onChange={e => setScene(key, {source: e.target.value})}
-        placeholder="来源，例如报告说明第 3 节"/>
+        placeholder="来源，例如：报告说明第 3 节"/>
     </div>)}
     <div className="context-head">
       <strong>上下文项</strong>
       <Button size="small" icon={<Plus size={14}/>} onClick={() => set('context', [...context, {kind: '关联部门', value: '', source: ''}])}>添加</Button>
     </div>
-    {context.length === 0 && <p className="muted">未填写上下文。报告级结论按字段最高级别和发布形式推导</p>}
+    {context.length === 0 && <p className="muted">未填写上下文项。报告级结论按字段最高级别和发布形式推导</p>}
     {context.map((item, index) => <div className="context-row" key={index}>
       <Select value={item.kind} onChange={next => setContext(index, {...item, kind: next})}
         options={contextKinds.map(kind => ({ value: kind, label: kind }))}/>
       <Input value={item.value} onChange={e => setContext(index, {...item, value: e.target.value})}
         placeholder="例如：多个业务部门 / 高精度 / 已脱敏"/>
       <Input value={item.source} onChange={e => setContext(index, {...item, source: e.target.value})}
-        placeholder="来源，例如报告说明第 2 节"/>
+        placeholder="来源，例如：报告说明第 2 节"/>
       <Button type="text" aria-label="删除上下文项" icon={<Trash2 size={15}/>}
         onClick={() => set('context', context.filter((_, i) => i !== index))}/>
     </div>)}
@@ -111,14 +117,16 @@ export function MetadataForm({ value, onChange }: {
       <Input value={item.rowIds.join(',')} onChange={e => setAssociation(index, {
         ...item,
         rowIds: e.target.value.split(/[,，\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0),
-      })} placeholder="字段来源序号，如 2,3"/>
+      })} placeholder="字段来源序号"/>
       <Input value={item.description} onChange={e => setAssociation(index, {...item, description: e.target.value})}
         placeholder="关联说明"/>
       <Input value={item.source} onChange={e => setAssociation(index, {...item, source: e.target.value})}
-        placeholder="来源，例如表 1-2 说明"/>
+        placeholder="来源，例如：表 1-2 说明"/>
       <Button type="text" aria-label="删除字段关联" icon={<Trash2 size={15}/>}
         onClick={() => set('associations', associations.filter((_, i) => i !== index))}/>
     </div>)}
+    </>
+    }
   </div>
 }
 

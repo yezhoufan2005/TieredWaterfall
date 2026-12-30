@@ -6,9 +6,8 @@ export type Route =
   | { page: 'field'; id: number }
   | { page: 'reports' }
   | { page: 'report'; id: number }
-  | { page: 'rules' }
-  | { page: 'model' }
-  | { page: 'history' }
+  | { page: 'rules'; tab?: string }
+  | { page: 'model'; tab?: string }
   | { page: 'demo' }
 
 export type Resolved = { route: Route; redirect?: string }
@@ -50,6 +49,8 @@ export function parseRoute(pathname: string, search: string): Resolved {
     return { route: { page: 'home' } }
   }
 
+  if (parts[0] === 'history') return { route: { page: 'fields' }, redirect: '/fields' }
+
   if (parts[0] === 'fields') {
     if (parts.length === 1) return { route: { page: 'fields' } }
     const id = positive(parts[1])
@@ -62,9 +63,19 @@ export function parseRoute(pathname: string, search: string): Resolved {
     if (id) return { route: { page: 'report', id }, ...(parts.length > 2 ? { redirect: `/reports/${id}` } : {}) }
     return { route: { page: 'reports' }, redirect: '/reports' }
   }
-  if (parts.length === 1 && ['rules', 'model', 'history', 'demo'].includes(parts[0])) {
-    return { route: { page: parts[0] as 'rules' | 'model' | 'history' | 'demo' } }
+  if (parts[0] === 'rules') {
+    const tab = parts[1]
+    if (!tab) return { route: { page: 'rules', tab: 'catalog' }, redirect: '/rules/catalog' }
+    if (['catalog', 'report-rules', 'diff'].includes(tab)) return { route: { page: 'rules', tab } }
+    return { route: { page: 'rules', tab: 'catalog' }, redirect: '/rules/catalog' }
   }
+  if (parts[0] === 'model') {
+    const tab = parts[1]
+    if (!tab) return { route: { page: 'model', tab: 'service' }, redirect: '/model/service' }
+    if (['service', 'evaluation'].includes(tab)) return { route: { page: 'model', tab } }
+    return { route: { page: 'model', tab: 'service' }, redirect: '/model/service' }
+  }
+  if (parts.length === 1 && parts[0] === 'demo') return { route: { page: 'demo' } }
   return { route: { page: 'home' }, redirect: '/' }
 }
 

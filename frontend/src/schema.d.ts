@@ -158,7 +158,8 @@ export interface paths {
         get: operations["get_task_api_tasks__task_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Task */
+        delete: operations["delete_task_api_tasks__task_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -210,7 +211,8 @@ export interface paths {
         get: operations["get_report_api_reports__report_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete Report */
+        delete: operations["delete_report_api_reports__report_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -414,7 +416,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export Report */
+        /**
+         * Export Report
+         * @description 导出报告 XLSX；part 选择完整工作簿、仅报告结论或仅字段依据
+         */
         get: operations["export_report_api_reports__report_id__export_get"];
         put?: never;
         post?: never;
@@ -627,6 +632,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/model/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save Model Config
+         * @description 保存模型服务地址、模型名与密钥，立即对后续模型调用生效
+         */
+        put: operations["save_model_config_api_model_config_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{task_id}/model": {
         parameters: {
             query?: never;
@@ -744,7 +769,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export */
+        /**
+         * Export
+         * @description 导出字段核对结果 XLSX；rows 为来源序号列表时只导出所选字段
+         */
         get: operations["export_api_tasks__task_id__export_get"];
         put?: never;
         post?: never;
@@ -1201,6 +1229,26 @@ export interface components {
             note: string;
         };
         /**
+         * ModelConfigRequest
+         * @description 模型服务配置。保存到本机库并对后续调用生效；密钥不回显，留空表示沿用已保存密钥
+         */
+        ModelConfigRequest: {
+            /** Baseurl */
+            baseUrl: string;
+            /** Model */
+            model: string;
+            /**
+             * Apikey
+             * @default
+             */
+            apiKey: string;
+            /**
+             * Proxy
+             * @default
+             */
+            proxy: string;
+        };
+        /**
          * ModelSettings
          * @description 外发范围与预算开关，保存在本机库
          */
@@ -1240,6 +1288,11 @@ export interface components {
             model: string;
             /** Host */
             host: string;
+            /**
+             * Baseurl
+             * @default
+             */
+            baseUrl: string;
             /** Promptversion */
             promptVersion: string;
             settings: components["schemas"]["ModelSettings"];
@@ -2726,6 +2779,35 @@ export interface operations {
             };
         };
     };
+    delete_task_api_tasks__task_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                task_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_reports_api_reports_get: {
         parameters: {
             query?: {
@@ -2829,6 +2911,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Report"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_report_api_reports__report_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                report_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -3209,7 +3320,9 @@ export interface operations {
     };
     export_report_api_reports__report_id__export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                part?: "all" | "conclusion" | "fields";
+            };
             header?: never;
             path: {
                 report_id: number;
@@ -3625,6 +3738,39 @@ export interface operations {
             };
         };
     };
+    save_model_config_api_model_config_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelConfigRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelStatus"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     run_status_api_tasks__task_id__model_get: {
         parameters: {
             query?: never;
@@ -3892,7 +4038,9 @@ export interface operations {
     };
     export_api_tasks__task_id__export_get: {
         parameters: {
-            query?: never;
+            query?: {
+                rows?: string | null;
+            };
             header?: never;
             path: {
                 task_id: number;

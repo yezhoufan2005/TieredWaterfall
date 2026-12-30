@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { Button, Tooltip } from 'antd'
-import { ArrowLeft, BookPlus, CheckCheck, ChevronDown, ChevronUp, FileText, History, PencilLine, ScanText, ShieldCheck } from 'lucide-react'
+import { ArrowLeft, BookPlus, ChevronDown, ChevronUp, FileText, History, PencilLine, ScanText, ShieldCheck, UserCheck } from 'lucide-react'
 import type { RecordRow, Task } from './api'
 
 export function Status({ row }: { row: RecordRow }) {
@@ -79,7 +79,7 @@ export function Details({ row, standard, position, total, move, back, review, ap
       </section>}
     </div>
     <div className="detail-footer">
-      <Button block type="primary" icon={candidates.length ? <CheckCheck size={17}/> : <PencilLine size={16}/>}
+      <Button block type="primary" icon={candidates.length ? <UserCheck size={17}/> : <PencilLine size={16}/>}
         onClick={() => review(!candidates.length)}>
         {candidates.length ? status === '已复核' ? '重新复核' : '人工复核' : term ? '修正业务术语' : '补充业务术语'}
       </Button>

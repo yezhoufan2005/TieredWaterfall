@@ -1,6 +1,5 @@
 import createClient from 'openapi-fetch'
 import type { components, paths } from './schema'
-import { samples } from './samples'
 
 type Schemas = components['schemas']
 export type Field = Schemas['Metadata']
@@ -71,18 +70,16 @@ export async function getTendencies(): Promise<Schemas['TendencyStatus']> {
   return unwrap(await api.GET('/api/tendencies'))
 }
 
-export async function openTask(): Promise<Task> {
-  const id = new URLSearchParams(location.search).get('task')
-  if (id) return unwrap(await api.GET('/api/tasks/{task_id}', { params: { path: { task_id: Number(id) } } }))
-  return unwrap(await api.GET('/api/tasks/latest')) ?? createTask(samples, '')
-}
-
 export async function getTask(task_id: number): Promise<Task> {
   return unwrap(await api.GET('/api/tasks/{task_id}', { params: { path: { task_id } } }))
 }
 
-export async function getLatestTask(): Promise<Task | null> {
-  return unwrap(await api.GET('/api/tasks/latest'))
+export async function deleteTask(task_id: number): Promise<void> {
+  const { response, error } = await api.DELETE('/api/tasks/{task_id}', { params: { path: { task_id } } })
+  if (!response.ok) {
+    const detail = (error as {detail?: unknown})?.detail
+    throw new Error(typeof detail === 'string' ? detail : `删除失败（${response.status}）`)
+  }
 }
 
 export async function getModel(): Promise<ModelStatus> {
@@ -92,6 +89,16 @@ export async function getModel(): Promise<ModelStatus> {
 export async function saveSettings(body: ModelSettings): Promise<ModelSettings> {
   return unwrap(await api.PUT('/api/model/settings', { body }))
 }
+
+export async function saveModelConfig(body: Schemas['ModelConfigRequest']): Promise<ModelStatus> {
+  return unwrap(await api.PUT('/api/model/config', { body }))
+}
+
+// 导出地址带查询参数时直接给浏览器下载，不经前端解析
+export const taskExportUrl = (task_id: number, rows?: number[]) =>
+  `/api/tasks/${task_id}/export${rows ? `?rows=${rows.join(',')}` : ''}`
+export const reportExportUrl = (report_id: number, part: 'all' | 'conclusion' | 'fields' = 'all') =>
+  `/api/reports/${report_id}/export${part === 'all' ? '' : `?part=${part}`}`
 
 export async function runStatus(task_id: number): Promise<RunState | null> {
   return unwrap(await api.GET('/api/tasks/{task_id}/model', { params: { path: { task_id } } }))
@@ -174,6 +181,11 @@ export async function previewExcel(file: File): Promise<Schemas['Preview']> {
 
 export async function listReports(): Promise<ReportSummary[]> {
   return unwrap(await api.GET('/api/reports', { params: { query: { limit: 30 } } }))
+}
+
+export async function deleteReport(report_id: number): Promise<void> {
+  const { error } = await api.DELETE('/api/reports/{report_id}', { params: { path: { report_id } } })
+  if (error) throw new Error(typeof error.detail === 'string' ? error.detail : '删除报告失败')
 }
 
 export async function getReport(report_id: number): Promise<Report> {

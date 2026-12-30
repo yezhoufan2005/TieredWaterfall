@@ -62,11 +62,11 @@ export function DemoPage() {
     }
   }
 
-  return <AppShell route={{ page: 'demo' }} mode={on ? '演示目录 · 投屏模式' : '演示目录'}>
+  return <AppShell route={{ page: 'demo' }} crumbs={[{ label: '演示模式' }]}>
     {context}
     <div className="page">
       <div className="page-head">
-        <div><h1>演示模式</h1><p className="muted">用合成样例和步骤引导说明系统如何依据标准规则判定，并明确人机边界</p></div>
+        <div><h1>演示模式</h1></div>
         <div className="page-head-meta">
           <Button icon={<Monitor size={15}/>} onClick={toggle} aria-pressed={on}>{on ? '退出投屏' : '投屏模式'}</Button>
         </div>

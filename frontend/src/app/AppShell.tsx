@@ -1,17 +1,15 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Command, Bot, BookOpen, FileText, History, LayoutDashboard, Presentation, Table2, Waves } from 'lucide-react'
+import { Command, Bot, BookOpen, ChevronRight, FileText, LayoutDashboard, Table2 } from 'lucide-react'
 import { CommandPalette } from './CommandPalette'
 import { useFeatures } from './features'
 import { navigate, type Route } from './router'
 
 const items = [
   { page: 'home', to: '/', label: '工作台', icon: LayoutDashboard },
-  { page: 'fields', to: '/fields', label: '字段分级', icon: Table2 },
-  { page: 'reports', to: '/reports', label: '报告分级', icon: FileText },
-  { page: 'rules', to: '/rules', label: '标准与规则', icon: BookOpen },
-  { page: 'model', to: '/model', label: '模型与评估', icon: Bot },
-  { page: 'history', to: '/history', label: '任务历史', icon: History },
-  { page: 'demo', to: '/demo', label: '演示模式', icon: Presentation },
+  { page: 'fields', to: '/fields', label: '字段任务', icon: Table2 },
+  { page: 'reports', to: '/reports', label: '报告任务', icon: FileText },
+  { page: 'rules', to: '/rules/catalog', label: '标准与规则', icon: BookOpen },
+  { page: 'model', to: '/model/service', label: '模型与评估', icon: Bot },
 ] as const
 
 function currentPage(route: Route) {
@@ -20,14 +18,18 @@ function currentPage(route: Route) {
   return route.page
 }
 
-export function AppShell({ route, mode, children }: {
+type Crumb = { label: string; to?: string }
+
+
+export function AppShell({ route, crumbs, children }: {
   route: Route
-  mode?: ReactNode
+  crumbs?: Crumb[]
   children: ReactNode
 }) {
   const features = useFeatures()
   const [palette, setPalette] = useState(false)
   const active = currentPage(route)
+  const path: Crumb[] = crumbs ?? items.filter(item => item.page === active).map(item => ({ label: item.label }))
   useEffect(() => {
     if (!features.commandPalette) return
     function onKey(event: KeyboardEvent) {
@@ -41,12 +43,12 @@ export function AppShell({ route, mode, children }: {
   }, [features.commandPalette])
   const visible = items.filter(item =>
     !(item.page === 'model' && !features.evaluationCenter)
-    && !(item.page === 'demo' && !features.demoMode))
+)
   return <div className="app-shell">
     <aside className="sidebar" aria-label="主导航">
-      <a className="sidebar-brand" href="/" onClick={event => { event.preventDefault(); navigate('/') }}>
-        <Waves size={24} strokeWidth={2.5}/><span>TieredWaterfall</span>
-      </a>
+      <div className="sidebar-brand" aria-label="TieredWaterfall">
+        <img src="/icon.svg" alt="" width={28} height={28}/><span>TieredWaterfall</span>
+      </div>
       <nav className="nav-list">
         {visible.map(({ page, to, label, icon: Icon }) => <a key={page} href={to}
           className={`nav-item${active === page ? ' active' : ''}`}
@@ -55,19 +57,20 @@ export function AppShell({ route, mode, children }: {
           <Icon size={17}/><span>{label}</span>
         </a>)}
       </nav>
-      <div className="sidebar-foot">水利数据分类分级工作台<br/><small>本地单机 · 数据仅存本机</small></div>
     </aside>
     <div className="shell-main">
       <header className="topbar">
-        <div className="topbar-title">
-          <span className="product">水利数据分类分级工作台</span>
-          {mode && <span className="mode">{mode}</span>}
-        </div>
+        <nav className="crumbs" aria-label="路径导航">
+          {path.map((crumb, index) => <span className="crumb" key={`${crumb.label}-${index}`}>
+            {index > 0 && <ChevronRight size={14} className="crumb-sep"/>}
+            {crumb.to ? <a href={crumb.to} onClick={event => { event.preventDefault(); navigate(crumb.to!) }}>{crumb.label}</a>
+              : <span className="crumb-current" aria-current="page">{crumb.label}</span>}
+          </span>)}
+        </nav>
         <div className="topbar-tools">
           {features.commandPalette && <button type="button" className="palette-trigger" onClick={() => setPalette(true)}>
             <Command size={14}/><span>命令</span><kbd>⌘K</kbd>
           </button>}
-          <span className="offline-hint">本机数据</span>
         </div>
       </header>
       <div className="shell-content">{children}</div>

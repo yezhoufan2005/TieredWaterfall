@@ -212,6 +212,43 @@ class Store:
             )
         return Task(id=task_id, name=name, catalog=catalog, rows=rows)
 
+    def delete(self, task_id: int) -> None:
+        """删除字段任务及其行记录、建议和模型运行记录；被报告任务引用时拒绝删除"""
+        with self.engine.begin() as conn:
+            exists = conn.scalar(select(self.tasks.c.id).where(self.tasks.c.id == task_id))
+            if exists is None:
+                raise LookupError("任务不存在")
+            referenced = conn.scalar(
+                select(func.count()).select_from(self.reports).where(self.reports.c.task_id == task_id)
+            )
+            if referenced:
+                raise Conflict("该字段任务已被报告任务引用，无法删除")
+            run_ids = list(
+                conn.scalars(select(self.runs.c.id).where(self.runs.c.task_id == task_id))
+            )
+            if run_ids:
+                conn.execute(self.calls.delete().where(self.calls.c.run_id.in_(run_ids)))
+                conn.execute(self.runs.delete().where(self.runs.c.id.in_(run_ids)))
+            conn.execute(self.calls.delete().where(self.calls.c.task_id == task_id))
+            conn.execute(self.suggestion_table.delete().where(self.suggestion_table.c.task_id == task_id))
+            conn.execute(self.records.delete().where(self.records.c.task_id == task_id))
+            conn.execute(self.tasks.delete().where(self.tasks.c.id == task_id))
+
+    def delete_report(self, report_id: int) -> None:
+        """删除报告任务及其文档、建议、模型调用和解析任务记录"""
+        with self.engine.begin() as conn:
+            exists = conn.scalar(select(self.reports.c.id).where(self.reports.c.id == report_id))
+            if exists is None:
+                raise LookupError("报告不存在")
+            for table in (
+                self.report_document_table,
+                self.report_suggestion_table,
+                self.report_call_table,
+                self.report_parse_job_table,
+            ):
+                conn.execute(table.delete().where(table.c.report_id == report_id))
+            conn.execute(self.reports.delete().where(self.reports.c.id == report_id))
+
     def get(self, task_id: int | None = None) -> Task | None:
         query = (
             select(self.tasks.c.id, self.tasks.c.name, self.catalogs.c.payload.label("catalog"))
@@ -834,6 +871,22 @@ class Store:
                 )
             )
         return settings
+
+    def model_config(self) -> dict | None:
+        """本机保存的模型服务配置，未保存过时为 None"""
+        with self.engine.connect() as conn:
+            value = conn.scalar(
+                select(self.settings_table.c.value).where(self.settings_table.c.key == "modelConfig")
+            )
+        return value or None
+
+    def save_model_config(self, value: dict) -> None:
+        with self.engine.begin() as conn:
+            conn.execute(
+                insert(self.settings_table)
+                .values(key="modelConfig", value=value)
+                .on_conflict_do_update(index_elements=["key"], set_={"value": value})
+            )
 
     def save_suggestion(self, task_id: int, source_row: int, suggestion: Suggestion) -> None:
         value = suggestion.model_dump(mode="json")

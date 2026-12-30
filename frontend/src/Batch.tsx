@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Input, Modal } from 'antd'
 import type { RecordRow } from './api'
+import { dialogGuard, DialogActions } from './dialog'
+import { HelpTip, Required } from './ui'
 
 type Closable = { close: () => void }
 
@@ -45,8 +47,11 @@ export function BatchReviewDialog({ rows, busy, close, apply }: Closable & {
   const applicable = selected?.count ?? 0
   const valid = !!selected && !!reason.trim()
 
-  return <Modal open title="批量复核" width={620} cancelText="取消" okText={selected ? `确认复核 ${applicable} 条` : '确认复核'}
+  const dirty = !!picked || !!reason
+  return <Modal centered open title="批量复核" width={620} okText={selected ? `确认复核 ${applicable} 条` : '确认复核'}
     onCancel={close} confirmLoading={busy} okButtonProps={{ disabled: !valid }}
+    {...dialogGuard(dirty)}
+    footer={(_, { OkBtn }) => <DialogActions reset={dirty ? () => { setPicked(''); setReason('') } : undefined}><OkBtn/></DialogActions>}
     onOk={() => selected && apply(selected.path, selected.grade, reason.trim())}>
     <p className="muted">已选 {rows.length} 个字段。仅对选定同一分类路径与级别、候选唯一且不是仅标准参考的行生效，逐行记录复核依据；冲突或需判断的行自动跳过</p>
     {!options.length
@@ -71,8 +76,8 @@ export function BatchReviewDialog({ rows, busy, close, apply }: Closable & {
         </ul>}
       </div>
     )}
-    <label htmlFor="batch-review-reason">统一复核依据</label>
-    <Input.TextArea id="batch-review-reason" rows={3} maxLength={500} value={reason}
+    <label htmlFor="batch-review-reason"><span className="label-text">统一复核依据<Required/><HelpTip label="统一复核依据" text="说明批量复核所依据的标准条目或业务用途，每一行都会记录该依据"/></span></label>
+    <Input.TextArea id="batch-review-reason" rows={2} maxLength={500} value={reason}
       onChange={e => setReason(e.target.value)} placeholder="例如：已逐条核对标准字段定义与业务用途"/>
   </Modal>
 }
@@ -88,14 +93,16 @@ export function BatchAdoptDialog({ rows, ready, busy, close, apply }: Closable &
   const selectedReady = rows.filter(row => readySet.has(row.id))
   const skipped = rows.length - selectedReady.length
   const valid = reason.trim() && selectedReady.length > 0
-  return <Modal open title="批量采纳模型建议" cancelText="取消" okText={`采纳 ${selectedReady.length} 条`}
+  return <Modal centered open title="批量采纳模型建议" okText={`采纳 ${selectedReady.length} 条`}
     onCancel={close} confirmLoading={busy} okButtonProps={{ disabled: !valid }}
+    {...dialogGuard(!!reason)}
+    footer={(_, { OkBtn }) => <DialogActions reset={reason ? () => setReason('') : undefined}><OkBtn/></DialogActions>}
     onOk={() => apply(selectedReady.map(row => row.id), reason.trim())}>
     <p>已选 {rows.length} 个字段，其中审查通过且仍有效的建议 {selectedReady.length} 条{skipped ? `，${skipped} 条跳过` : ''}</p>
     {skipped > 0 && <p className="muted">未通过审查、未生成或已失效的建议不会采纳</p>}
     {selectedReady.length > 0 && <p className="muted">分类分级建议采纳后为已复核，术语建议采纳后按新术语重新判定；每行记录模型和提示版本</p>}
-    <label htmlFor="batch-adopt-reason">统一复核依据</label>
-    <Input.TextArea id="batch-adopt-reason" rows={3} maxLength={500} value={reason}
+    <label htmlFor="batch-adopt-reason"><span className="label-text">统一复核依据<Required/><HelpTip label="统一复核依据" text="说明批量采纳模型建议的依据，如已抽查模型理由与标准定义一致"/></span></label>
+    <Input.TextArea id="batch-adopt-reason" rows={2} maxLength={500} value={reason}
       onChange={e => setReason(e.target.value)} placeholder="例如：已逐条抽查模型理由与标准定义一致"/>
   </Modal>
 }

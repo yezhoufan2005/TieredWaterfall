@@ -830,7 +830,7 @@ def conclude(
     if mixed:
         gaps.append("报告包含多个分类路径，当前主路径取最高级别字段路径，需确认报告主分类")
     if pending:
-        gaps.append(f"待确认/待复核字段：{', '.join(f'{r.table}.{r.code}' for r in pending[:10])}")
+        gaps.append(f"待确认 / 待复核字段：{', '.join(f'{r.table}.{r.code}' for r in pending[:10])}")
     status: ReportStatus = "待复核" if needs_review else "已匹配"
     return ReportConclusion(
         path=baseline_path,

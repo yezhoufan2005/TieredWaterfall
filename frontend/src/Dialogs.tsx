@@ -1,26 +1,40 @@
-import { useEffect, useState } from 'react'
-import { Button, Checkbox, Input, Modal, Pagination, Segmented } from 'antd'
-import { Download, FileSpreadsheet, Search, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AutoComplete, Button, Checkbox, Input, Modal, Pagination, Segmented } from 'antd'
+import { Download, FileSpreadsheet, Upload } from 'lucide-react'
 import { columns, download, parseInput } from './csv'
-import {
-  baseVersion, disableRule, getTendencies, listRules, listTasks, previewExcel,
-  type Approval, type Field, type ProjectRule, type RecordRow, type Review, type Rules, type Task, type TaskSummary, type TendencyStatus,
-} from './api'
+import { dialogGuard, DialogActions } from './dialog'
 import { samples } from './samples'
+import { compileSearch, searchCells } from './search'
+import { EmptyState, HelpTip, Loading, Required, SearchInput } from './ui'
+import {
+  baseVersion, disableRule, getTendencies, listRules, previewExcel,
+  type Approval, type Field, type ProjectRule, type RecordRow, type Review, type Rules, type Task, type TendencyStatus,
+} from './api'
 
 type Closable = { close: () => void }
 
-export function ImportDialog({ close, load, busy }: Closable & {
+export function ImportDialog({ close, load, busy, initialSample }: Closable & {
   busy: boolean
+  initialSample?: boolean
   load: (fields: Field[], filename: string, tendencies: boolean) => void
 }) {
-  const [preview, setPreview] = useState({ fields: samples, ignored: [] as string[], name: '' })
+  const initial = () => initialSample
+    ? { fields: samples, ignored: [] as string[], name: '雨水情 · 合成样例' }
+    : { fields: [] as Field[], ignored: [] as string[], name: '' }
+  const [preview, setPreview] = useState(initial)
   const [error, setError] = useState('')
   const [reading, setReading] = useState(false)
+  const fileInput = useRef<HTMLInputElement>(null)
   // 业务倾向由人工结果推导，带主观性，默认不勾选；合成样例不使用
   const [tendency, setTendency] = useState<TendencyStatus>()
   const [useTendency, setUseTendency] = useState(false)
   useEffect(() => { getTendencies().then(setTendency, () => setTendency(undefined)) }, [])
+  const dirty = !!preview.name && preview.name !== initial().name || useTendency || !!preview.fields.length && !initialSample
+  function reset() {
+    setPreview(initial())
+    setUseTendency(false)
+    setError('')
+  }
 
   async function read(file: File) {
     setReading(true)
@@ -43,22 +57,28 @@ export function ImportDialog({ close, load, busy }: Closable & {
     }
   }
 
-  return <Modal open title="导入字段清单" width={680} confirmLoading={busy} onCancel={close} cancelText="取消"
-    okText={preview.name ? '导入并核对' : '重新载入样例'} okButtonProps={{ disabled: !!error || reading }}
+  return <Modal centered open title="导入字段" width={680} confirmLoading={busy} onCancel={close}
+    {...dialogGuard(dirty)}
+    footer={(_, { OkBtn }) => <DialogActions reset={dirty ? reset : undefined}><OkBtn/></DialogActions>}
+    okText="导入并核对" okButtonProps={{ disabled: !preview.fields.length || !!error || reading }}
     onOk={() => load(preview.fields, preview.name, !!preview.name && useTendency)}>
-    <div className="import-actions">
-      <label className="file-picker"><Upload size={16}/>选择 Excel 或 CSV
-        <input aria-label="选择 Excel 或 CSV" type="file" accept=".csv,.xls,.xlsx" disabled={reading || busy} onChange={e => {
+    <div className="import-upload">
+      <Button type="primary" icon={<Upload size={15}/>} loading={reading} disabled={busy}
+        onClick={() => fileInput.current?.click()}>
+        {preview.name ? '重新选择 Excel 或 CSV' : '选择 Excel 或 CSV'}
+      </Button>
+      <input ref={fileInput} type="file" hidden aria-label="选择 Excel 或 CSV" accept=".csv,.xls,.xlsx"
+        disabled={reading || busy} onChange={e => {
           const file = e.target.files?.[0]
           if (file) void read(file)
           e.target.value = ''
         }}/>
-      </label>
-      <Button type="text" icon={<Download size={16}/>} onClick={() => download('字段模板.csv', columns.join(',') + '\r\n')}>下载模板</Button>
-      <Button disabled={reading} onClick={() => { setError(''); setPreview({fields: samples, ignored: [], name: ''}) }}>使用样例</Button>
+      <Button type="link" icon={<Download size={15}/>} onClick={() => download('字段模板.csv', columns.join(',') + '\r\n')}>下载模板</Button>
     </div>
-    {error ? <p className="error" role="alert">{error}</p> : <>
-      <p className="preview-name"><FileSpreadsheet size={16}/>{preview.name || '雨水情样例'} · {preview.fields.length} 个字段</p>
+    {error ? <p className="error" role="alert">{error}</p> : !preview.fields.length
+      ? <EmptyState icon={<FileSpreadsheet size={28}/>} title="选择 Excel 或 CSV 文件后预览字段清单"/>
+      : <>
+      <p className="preview-name"><FileSpreadsheet size={16}/>{preview.name} · {preview.fields.length} 个字段</p>
       <div className="preview"><table><thead><tr>{columns.map(name => <th key={name}>{name}</th>)}</tr></thead>
         <tbody>{preview.fields.slice(0, 4).map(r => <tr key={r.id}>
           <td>{r.table}</td><td>{r.tableNote || '–'}</td><td>{r.code}</td><td>{r.note || '–'}</td>
@@ -73,7 +93,6 @@ export function ImportDialog({ close, load, busy }: Closable & {
           : tendency.issue}</p>
       </div>}
     </>}
-    <p className="muted">本机处理 · Excel 首张工作表 · 确认后新建任务</p>
   </Modal>
 }
 
@@ -82,19 +101,32 @@ export function ReviewDialog({ row, edit, save, close, busy, rules }: Closable &
   row: RecordRow; edit: boolean; save: (change: Review) => void
 }) {
   const current = row
+  const initialIndex = current.candidates.length === 1 && !row.relatedTerm ? 0 : -1
   const [term, setTerm] = useState(current.term)
   const [reason, setReason] = useState('')
-  const [index, setIndex] = useState(current.candidates.length === 1 && !row.relatedTerm ? 0 : -1)
+  const [index, setIndex] = useState(initialIndex)
   const choice = edit ? undefined : current.candidates[index]
   const valid = reason.trim() && (edit ? term.trim() && term.trim() !== current.term : choice)
-  return <Modal open title={edit ? '修正业务术语' : '人工复核'} cancelText="取消"
+  const dirty = term !== current.term || !!reason || index !== initialIndex
+  function reset() {
+    setTerm(current.term)
+    setReason('')
+    setIndex(initialIndex)
+  }
+  // 弹窗标题与触发按钮文案一致
+  const title = edit ? (row.term ? '修正业务术语' : '补充业务术语') : (row.status === '已复核' ? '重新复核' : '人工复核')
+  return <Modal centered open title={title}
     onCancel={close} okText={edit ? '保存并重算' : '确认复核'} okButtonProps={{ disabled: !valid }}
+    {...dialogGuard(dirty)}
+    footer={(_, { OkBtn }) => <DialogActions reset={dirty ? reset : undefined}><OkBtn/></DialogActions>}
     confirmLoading={busy} onOk={() => save({term: term.trim(), reason: reason.trim(), version: row.history.length, choice: edit ? null : index})}>
     <p className="code">{row.table}.{row.code}</p>
     {edit ? <>
-      <label htmlFor="term">业务术语</label>
-      <input className="term-input" id="term" list="terms" value={term} onChange={e => setTerm(e.target.value)} maxLength={150}/>
-      <datalist id="terms">{Object.keys(rules).map(t => <option key={t} value={t}/>)}</datalist>
+      <label htmlFor="term"><span className="label-text">业务术语<Required/><HelpTip label="业务术语" text="字段的业务含义，由表清册或业务人员确认；只有术语确认后才进入分类分级"/></span></label>
+      <div className="term-field">
+        <AutoComplete id="term" value={term} onChange={value => setTerm(value)} maxLength={150} style={{ width: '100%' }} popupMatchSelectWidth
+          options={Object.keys(rules).map(t => ({ value: t }))} filterOption={(input, option) => (option?.value ?? '').toLowerCase().includes(input.toLowerCase())}/>
+      </div>
       <p className="muted">保存后旧分类和级别失效，历史记录保留</p>
     </> : <>
       <strong>{term}</strong>
@@ -107,33 +139,42 @@ export function ReviewDialog({ row, edit, save, close, busy, rules }: Closable &
       </div>
       {choice?.reference && <p className="notice">当前为最低参考级别，请核实适用场景后再确认</p>}
     </>}
-    <label htmlFor="reason">{edit ? '修改原因' : '复核依据'}</label>
-    <Input.TextArea id="reason" rows={3} value={reason} onChange={e => setReason(e.target.value)} maxLength={500}/>
+    <label htmlFor="reason"><span className="label-text">{edit ? '修改原因' : '复核依据'}<Required/><HelpTip label="复核依据" text="说明判断所依据的标准条目、业务用途或数据范围，记录会随复核历史保留"/></span></label>
+    <Input.TextArea id="reason" rows={2} value={reason} onChange={e => setReason(e.target.value)} maxLength={500}/>
   </Modal>
 }
 
 export function ApproveDialog({ row, busy, close, save }: Closable & {
   row: RecordRow; busy: boolean; save: (approval: Approval) => void
 }) {
+  const initialReason = row.history.at(-1)?.reason ?? ''
   const [approver, setApprover] = useState('')
   const [scope, setScope] = useState('')
-  const [reason, setReason] = useState(row.history.at(-1)?.reason ?? '')
+  const [reason, setReason] = useState(initialReason)
   const choice = row.history.at(-1)?.choice
   const valid = approver.trim() && scope.trim() && reason.trim()
-  return <Modal open title="批准为项目规则" cancelText="取消" okText="确认批准" onCancel={close} confirmLoading={busy}
+  const dirty = !!approver || !!scope || reason !== initialReason
+  function reset() {
+    setApprover('')
+    setScope('')
+    setReason(initialReason)
+  }
+  return <Modal centered open title="批准为项目规则" okText="确认批准" onCancel={close} confirmLoading={busy}
     okButtonProps={{ disabled: !valid }}
+    {...dialogGuard(dirty)}
+    footer={(_, { OkBtn }) => <DialogActions reset={dirty ? reset : undefined}><OkBtn/></DialogActions>}
     onOk={() => save({ version: row.history.length, approver: approver.trim(), scope: scope.trim(), reason: reason.trim() })}>
     <p className="code">{row.table}.{row.code}</p>
     <strong>{row.term}</strong>
     <p>{choice?.path} · {choice?.grade} 级</p>
     <p className="muted">写入项目扩展库，不改规则库原件。之后新建的任务中确认为该术语的字段按此规则匹配，已建任务保持原快照。批准后可在“标准与规则 · 项目规则”中停用</p>
     {row.history.at(-1)?.adopted && <p className="notice">该复核采纳了模型建议，批准即由你对规则负责，请核对标准依据</p>}
-    <label htmlFor="approver">批准人</label>
+    <label htmlFor="approver"><span className="label-text">批准人<Required/></span></label>
     <Input id="approver" maxLength={100} value={approver} onChange={e => setApprover(e.target.value)}/>
-    <label htmlFor="scope">适用范围</label>
+    <label htmlFor="scope"><span className="label-text">适用范围<Required/><HelpTip label="适用范围" text="写明该规则适用的库表、业务范围或项目范围，便于之后核对是否适用"/></span></label>
     <Input id="scope" maxLength={500} value={scope} onChange={e => setScope(e.target.value)} placeholder="例如：本项目雨水情数据库中的灌区台账"/>
-    <label htmlFor="approve-reason">批准依据</label>
-    <Input.TextArea id="approve-reason" rows={3} maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/>
+    <label htmlFor="approve-reason"><span className="label-text">批准依据<Required/></span></label>
+    <Input.TextArea id="approve-reason" rows={2} maxLength={500} value={reason} onChange={e => setReason(e.target.value)}/>
   </Modal>
 }
 
@@ -183,8 +224,8 @@ function ProjectRules({ catalog }: { catalog: Task['catalog'] }) {
           </tr>
         })}</tbody>
       </table>
-      {rules && !rules.length && <p className="empty">尚未批准项目规则。在已复核字段的详情中可批准为项目规则</p>}
-      {!rules && !error && <p className="empty">正在载入…</p>}
+      {rules && !rules.length && <EmptyState icon={<FileSpreadsheet size={28}/>} title="尚未批准项目规则" action={<small>在已复核字段的详情中可批准为项目规则</small>}/>}
+      {!rules && !error && <Loading/>}
     </div>
     {target !== undefined && <div className="settings" role="group" aria-label="停用项目规则">
       <label htmlFor="disable-by">停用人</label>
@@ -204,6 +245,7 @@ export function RuleCatalog({ catalog, hideVersion }: {catalog: Task['catalog'];
   const [view, setView] = useState('规则候选')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
+  const [size, setSize] = useState(20)
   const project = view === '项目规则'
   const fields = view === '标准字段'
   const references = view === '标准参考'
@@ -231,57 +273,39 @@ export function RuleCatalog({ catalog, hideVersion }: {catalog: Task['catalog'];
           ...Object.entries(catalog.fieldRules ?? {}).map(([key, c]) => [key, c.path, `${c.grade} 级`, c.source]),
           ...Object.entries(catalog.projectRules ?? {}).map(([term, c]) => [term, c.path, `${c.grade} 级`, c.source]),
         ]
-  const normalize = (text: string) => text.normalize('NFKC').replace(/\s/g, '').replace(/[—–]/g, '-').toUpperCase()
-  const search = normalize(query)
-  const matches = search ? entries.filter(row => row.some(cell => normalize(cell).includes(search))) : entries
-  const size = 20
+  const matcher = compileSearch(query)
+  const matches = matcher ? entries.filter(row => matcher(searchCells(...row))) : entries
   return <>
     {!hideVersion && <p className="muted">任务目录 · {catalog.version}</p>}
     <div className="catalog-tools">
       <Segmented options={['规则候选', '标准字段', '标准参考', '项目规则']} value={view}
         onChange={value => {setView(value); setQuery(''); setPage(1)}}/>
-      {!project && <Input aria-label="检索目录" placeholder={fields ? '表名、字段或定义' : references ? '路径、要素、级别或条件' : '术语、分类或来源'} prefix={<Search size={15}/>}
-        value={query} allowClear onChange={e => {setQuery(e.target.value); setPage(1)}}/>}
+      {!project && <SearchInput label="检索目录" placeholder={fields ? '表名、字段或定义' : references ? '路径、要素、级别或条件' : '术语、分类或来源'}
+        value={query} onChange={value => { setQuery(value); setPage(1) }}/>}
     </div>
     {project ? <ProjectRules catalog={catalog}/> : <>
-    {references && <p className="notice">附录 A 为最低参考，不是字段最终定级。附录 B 要素和重要性条件供核验，不能仅凭名称自动认定</p>}
-    <div className="preview" key={`${view}-${page}-${query}`}>
-      <table aria-label={view}><thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{matches.slice((page - 1) * size, page * size).map(row =>
-          <tr key={row.join('|')}>{row.map((v, i) => <td key={headers[i]}>{v}</td>)}</tr>)}</tbody>
-      </table>
-      {!matches.length && <p className="empty">{entries.length ? '没有匹配条目' : references ? '当前任务没有加载经过校对的 SL/T 864 参考项' : '当前任务未加载对应目录'}</p>}
+    {references && <p className="notice">附录 A 为最低参考，不是字段最终定级。附录 B 要素和重要性条件供核验，不凭名称自动认定</p>}
+    <div className="preview split-table" key={`${view}-${page}-${query}`}>
+      <div className="table-head">
+        <table aria-label={`${view}表头`}>
+          <colgroup><col/><col/><col/><col/></colgroup>
+          <thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
+        </table>
+      </div>
+      <div className="table-body">
+        <table aria-label={view}>
+          <colgroup><col/><col/><col/><col/></colgroup>
+          <tbody>{matches.slice((page - 1) * size, page * size).map(row =>
+            <tr key={row.join('|')}>{row.map((v, i) => <td key={headers[i]}>{v}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+      {!matches.length && <EmptyState icon={<FileSpreadsheet size={28}/>} title={entries.length ? '没有符合条件的条目' : references ? '当前任务没有加载经过校对的 SL/T 864 参考项' : '当前任务未加载对应目录'}
+        action={entries.length && query ? <Button onClick={() => { setQuery(''); setPage(1) }}>清除筛选</Button> : undefined}/>}
     </div>
-    <div className="catalog-tools"><small>共 {matches.length} 条</small>
-      <Pagination simple hideOnSinglePage pageSize={size} current={page} total={matches.length} onChange={setPage}/>
+    <div className="catalog-tools list-footer"><small>共 {matches.length} 条</small>
+      <Pagination showSizeChanger pageSizeOptions={[10, 20, 50]} pageSize={size} current={page} total={matches.length}
+        onChange={(next, nextSize) => { setPage(nextSize !== size ? 1 : next); setSize(nextSize) }}/>
     </div>
     </>}
   </>
-}
-
-export function RuleDialog({ close, catalog }: Closable & {catalog: Task['catalog']}) {
-  return <Modal open title="标准与规则" onCancel={close} width={860} footer={null}>
-    <RuleCatalog catalog={catalog}/>
-  </Modal>
-}
-
-const order = ['待确认', '待复核', '已匹配', '已复核']
-
-export function TaskDialog({ close, current }: Closable & {current: number}) {
-  const [tasks, setTasks] = useState<TaskSummary[]>()
-  const [error, setError] = useState('')
-  useEffect(() => { listTasks().then(setTasks).catch(e => setError(e.message)) }, [])
-  return <Modal open title="历史任务" onCancel={close} width={760} footer={null}>
-    <p className="muted">任务保存在本机数据库，打开后沿用创建时的目录版本和复核记录</p>
-    {error ? <p className="error" role="alert">{error}</p> : !tasks ? <p className="empty">正在载入…</p> : <div className="preview">
-      <table aria-label="历史任务"><thead><tr><th>任务</th><th>目录版本</th><th>字段与状态</th><th></th></tr></thead>
-        <tbody>{tasks.map(item => <tr key={item.id}>
-          <td><b>#{item.id} {item.name}</b><br/><small>{item.createdAt ? time.format(new Date(item.createdAt)) : '创建时间未记录'}</small></td>
-          <td><small className="code">{item.catalogVersion}</small></td>
-          <td>{item.rows} 个<br/><small>{order.filter(name => item.statuses[name]).map(name => `${name} ${item.statuses[name]}`).join(' · ')}</small></td>
-          <td>{item.id === current ? <small>当前任务</small> : <Button size="small" href={`?task=${item.id}`}>打开</Button>}</td>
-        </tr>)}</tbody>
-      </table>
-    </div>}
-  </Modal>
 }

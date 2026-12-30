@@ -24,7 +24,7 @@ test('演示模式提供字段和报告级入口，报告演示按步骤引导�
   const contextDialog = page.getByRole('dialog')
   await contextDialog.getByRole('button', { name: '添加' }).first().click()
   await contextDialog.locator('.context-row:not(.scene-row):not(.association-row) input.ant-input').first().fill('多个业务部门')
-  await contextDialog.getByRole('button', { name: '保存并重新推导' }).click()
+  await contextDialog.getByRole('button', { name: '保存并重推' }).click()
   await expect(detail).toContainText('R2 · 组合放大')
   await guide.getByRole('button', { name: /下一步/ }).click()
   await guide.getByRole('button', { name: /下一步/ }).click()

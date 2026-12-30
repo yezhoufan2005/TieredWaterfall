@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('新任务保持来源隔离，复核持久化，术语修改使旧级别失效', async ({ page }) => {
   await page.goto('/fields')
   const button = (name: string) => page.getByRole('button', { name, exact: true })
-  await button('导入清单').click()
+  await button('导入字段').click()
   await page.locator('input[type=file]').setInputFiles({
     name: 'sample.csv', mimeType: 'text/csv',
     buffer: Buffer.from('表名,表描述,字段名,字段描述,分级\nDEMO_IRR,灌区信息,IRNM,灌区名称,5级'),
@@ -13,14 +13,15 @@ test('新任务保持来源隔离，复核持久化，术语修改使旧级别�
   const detail = page.getByRole('complementary', {name: '字段详情'})
   await expect(detail).toContainText('术语未确认')
   await expect(detail).not.toContainText('合成规则')
-  await button('导入清单').click()
+  await page.goto('/fields')
+  await button('导入字段').click()
   await button('重新载入样例').click()
   await expect(page.getByText('演示目录', {exact: true})).toBeVisible()
   await page.getByRole('button', {name: /IRNM.*DEMO_IRR/}).click()
-  await button('标准与规则').click()
+  await page.goto('/rules/catalog')
   await page.getByLabel('检索目录').fill('灌区名称')
   await expect(page.getByRole('table', {name: '规则候选'}).locator('tbody tr')).toHaveCount(2)
-  await page.keyboard.press('Escape')
+  await page.goBack()
   await expect(detail).toContainText('同一术语有多条规则')
   await button('人工复核').click()
   await page.getByRole('radio').last().check()
@@ -36,7 +37,7 @@ test('新任务保持来源隔离，复核持久化，术语修改使旧级别�
   await button('保存并重算').click()
   await expect(detail).toContainText('未覆盖该术语')
   await expect(page.locator('.grade-row')).toHaveCount(0)
-  await button('导出结果').click()
+  await button('导出字段').click()
   const download = page.waitForEvent('download')
   await page.getByRole('link', { name: '下载全部 XLSX' }).click()
   const file = await download
@@ -62,8 +63,8 @@ test('大清单分页、跨页键盘移动、待复核原因筛选与历史任�
   await expect(page.getByRole('complementary', {name: '字段详情'})).toContainText('101 / 150')
   await page.getByRole('button', { name: /^待复核/ }).click()
   await expect(page.getByRole('group', { name: '待复核原因' })).toContainText('仅标准参考75')
-  await page.getByRole('button', { name: '历史任务' }).click()
-  await expect(page.getByRole('table', { name: '历史任务' })).toContainText(`#${id} 分页回归`)
+  await page.goto('/fields')
+  await expect(page.getByRole('table', { name: '字段任务列表' })).toContainText(`#${id} 分页回归`)
 })
 
 test('演示引导逐步定位样例，快捷键复核后保留筛选并转到下一条，刷新恢复位置', async ({ page }) => {
@@ -108,7 +109,7 @@ test('模型设置切换外发模式并保存，详情预览按模式列出外�
   try {
     await page.goto(`/?task=${id}`)
     const detail = page.getByRole('complementary', { name: '字段详情' })
-    const sent = detail.locator('details', { hasText: '按当前外发模式将发送的字段证据' })
+    const sent = detail.locator('details', { hasText: '当前外发模式将发送的字段证据' })
     await sent.locator('summary').click()
     await expect(sent).toContainText('字段描述「合成字段描述」')
     await page.getByRole('button', { name: /模型建议/ }).click()
@@ -153,11 +154,10 @@ test('复核结论批准为项目规则，新任务按规则匹配，旧任务�
     expect(fresh.catalog.version).toMatch(/^demo-v1\+rules-r\d+$/)
     await page.goto(`/?task=${fresh.id}`)
     await expect(detail).toContainText('项目规则级别')
-    await expect(page.locator('header .mode')).toContainText('项目规则 1 条')
-    await button('标准与规则').click()
-    await page.getByRole('dialog').getByText('项目规则', { exact: true }).click()
+    await page.goto('/rules/catalog')
+    await page.getByText('项目规则', { exact: true }).click()
     const table = page.getByRole('table', { name: '项目规则' })
-    await expect(table).toContainText('本任务快照已包含')
+    await expect(table).toContainText('生效中')
     await table.getByRole('button', { name: /停\s*用/ }).first().click()
     await page.locator('#disable-by').fill('E2E')
     await page.locator('#disable-reason').fill('回归结束')
