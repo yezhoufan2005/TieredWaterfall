@@ -4,13 +4,13 @@ import { FileSpreadsheet, Sparkles, Trash2, Upload } from 'lucide-react'
 import { AppShell } from '../app/AppShell'
 import { useRefresh } from '../app/refresh'
 import { navigate } from '../app/router'
-import { ImportDialog } from '../Dialogs'
-import { createTask, deleteTask, listTasks, type Field, type TaskSummary } from '../api'
-import { compileSearch, searchCells } from '../search'
-import { EmptyState, Loading, SearchInput } from '../ui'
+import { ImportDialog } from '../features/fields/FieldDialogs'
+import { createTask, deleteTask, listTasks, type Field, type TaskSummary } from '../lib/api'
+import { compileSearch, searchCells } from '../lib/search'
+import { EmptyState, Loading, SearchInput, StatusTag } from '../components/ui'
+import { dateTime as time } from '../lib/format'
 
 const order = ['待确认', '待复核', '已匹配', '已复核'] as const
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 type RangeValue = React.ComponentProps<typeof DatePicker.RangePicker>['value']
 
 export function FieldsPage() {
@@ -142,7 +142,7 @@ export function FieldsPage() {
                     <td><b>#{task.id} {task.name}</b></td>
                     <td>{task.rows}</td>
                     <td><span className="status-list-inline">{order.filter(name => task.statuses[name]).map(name =>
-                      <span className="status" data-status={name} key={name}>{name} {task.statuses[name]}</span>)}</span></td>
+                      <StatusTag key={name} status={name} label={`${name} ${task.statuses[name]}`}/>)}</span></td>
                     <td><small className="code">{task.catalogVersion}</small></td>
                     <td><small>{task.createdAt ? time.format(new Date(task.createdAt)) : '未记录'}</small></td>
                     <td onClick={event => event.stopPropagation()}>

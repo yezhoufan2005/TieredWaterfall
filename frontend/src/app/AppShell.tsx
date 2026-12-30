@@ -1,16 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Command, Bot, BookOpen, ChevronRight, FileText, LayoutDashboard, Table2 } from 'lucide-react'
+import { Command, ChevronRight } from 'lucide-react'
 import { CommandPalette } from './CommandPalette'
 import { useFeatures } from './features'
+import { NAV_ITEMS, visibleNav } from './navigation'
 import { navigate, type Route } from './router'
-
-const items = [
-  { page: 'home', to: '/', label: '工作台', icon: LayoutDashboard },
-  { page: 'fields', to: '/fields', label: '字段任务', icon: Table2 },
-  { page: 'reports', to: '/reports', label: '报告任务', icon: FileText },
-  { page: 'rules', to: '/rules/catalog', label: '标准与规则', icon: BookOpen },
-  { page: 'model', to: '/model/service', label: '模型与评估', icon: Bot },
-] as const
 
 function currentPage(route: Route) {
   if (route.page === 'field') return 'fields'
@@ -29,7 +22,7 @@ export function AppShell({ route, crumbs, children }: {
   const features = useFeatures()
   const [palette, setPalette] = useState(false)
   const active = currentPage(route)
-  const path: Crumb[] = crumbs ?? items.filter(item => item.page === active).map(item => ({ label: item.label }))
+  const path: Crumb[] = crumbs ?? NAV_ITEMS.filter(item => item.page === active).map(item => ({ label: item.label }))
   useEffect(() => {
     if (!features.commandPalette) return
     function onKey(event: KeyboardEvent) {
@@ -41,9 +34,7 @@ export function AppShell({ route, crumbs, children }: {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [features.commandPalette])
-  const visible = items.filter(item =>
-    !(item.page === 'model' && !features.evaluationCenter)
-)
+  const visible = visibleNav(features.evaluationCenter)
   return <div className="app-shell">
     <aside className="sidebar" aria-label="主导航">
       <div className="sidebar-brand" aria-label="TieredWaterfall">

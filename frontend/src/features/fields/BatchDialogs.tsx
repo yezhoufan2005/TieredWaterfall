@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Input, Modal } from 'antd'
-import type { RecordRow } from './api'
-import { dialogGuard, DialogActions } from './dialog'
-import { HelpTip, Required } from './ui'
+import type { RecordRow } from '../../lib/api'
+import { dialogGuard, DialogActions } from '../../components/dialog'
+import { HelpTip, Required } from '../../components/ui'
 
 type Closable = { close: () => void }
 

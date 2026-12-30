@@ -189,20 +189,14 @@ sequenceDiagram
 | 文件 | 职责 |
 |---|---|
 | `frontend/src/main.tsx` | 入口与路由挂载 |
-| `frontend/src/app/` | 应用外壳（左侧导航、路径栏）、命令面板、功能开关、路由与旧链接重定向 |
-| `frontend/src/pages/` | 页面：首页、字段任务列表、字段工作台、标准与规则、模型与评估 |
-| `frontend/src/Details.tsx` | 字段详情：术语与来源、标准原表条目、分类候选与状态、复核记录、批准项目规则入口 |
-| `frontend/src/Batch.tsx` | 字段工作台多选批量操作栏（批量采纳、批量复核、导出所选） |
-| `frontend/src/Dialogs.tsx` | 导入预览、人工复核与术语修正、批准与停用项目规则、标准与规则检索、覆盖提示 |
-| `frontend/src/Model.tsx` | 模型批量运行、设置、批量采纳、单条采纳、外发证据预览与调用记录回看 |
-| `frontend/src/Guide.tsx` | 6 步合成样例演示引导，说明由当前行判定结果生成 |
-| `frontend/src/reports/` | 报告工作台拆分：对话框、详情面板、报告规则、模型辅助和报告演示引导 |
-| `frontend/src/evaluation.tsx` | 本地评估摘要卡片与模型评估中心摘要面板，只读展示指标摘要 |
-| `frontend/src/ui.tsx`、`dialog.tsx` | 公共界面组件与对话框封装 |
-| `frontend/src/search.ts` | 字段清单检索与筛选匹配 |
-| `frontend/src/api.ts` | OpenAPI 类型客户端封装，类型来自 `schema.d.ts` |
-| `frontend/src/csv.ts` | CSV 解析与导出 |
-| `frontend/src/samples.ts` | 12 条合成样例字段与样例报告 |
+| `frontend/src/app/` | 应用外壳、主导航清单（`navigation.ts`）、命令面板、功能开关、路由与旧链接重定向 |
+| `frontend/src/pages/` | 页面：首页、字段任务列表、字段工作台、报告任务列表、报告工作台、标准与规则、模型与评估 |
+| `frontend/src/features/fields/` | 字段级：详情面板、导入/复核/批准对话框、批量操作工具栏、模型辅助与调用记录、演示引导 |
+| `frontend/src/features/reports/` | 报告级：创建/上下文/复核/导出对话框、详情面板、报告规则、模型辅助、演示引导与共享元数据表单 |
+| `frontend/src/features/evaluation/` | 本地评估摘要卡片与模型评估中心摘要面板，只读展示指标摘要 |
+| `frontend/src/components/` | 公共界面组件（搜索框、状态标签、空态、加载、引导外壳、耗时显示）与对话框封装 |
+| `frontend/src/lib/` | OpenAPI 类型客户端、检索匹配、CSV 解析导出、日期与数字格式化、合成样例 |
+| `frontend/src/schema.d.ts` | 由后端 OpenAPI 生成的类型，禁止手改 |
 | `frontend/src/style.css` | 响应式布局，覆盖投影、桌面与 390 px 窄屏 |
 
 界面以投影和桌面为主（1366×768、1440×900），窄屏保障核心结果可查。筛选、搜索、页码、选中行和演示步骤写入 URL 查询参数，刷新或从历史任务返回时恢复。表格每页 100 行，列表内可横向滚动，页面整体不横向溢出。状态使用文字和颜色双重表达，字段代码使用等宽字体。

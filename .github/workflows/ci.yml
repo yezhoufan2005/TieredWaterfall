@@ -31,7 +31,7 @@ jobs:
           }
           JS
 
-  material-audit:
+  backend-checks:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

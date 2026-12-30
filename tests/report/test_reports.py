@@ -3,11 +3,7 @@
 import json
 from io import BytesIO
 
-import pytest
-from fastapi.testclient import TestClient
 from openpyxl import load_workbook
-
-from backend.app.api import create_app
 
 
 def field(number, table, code, note=""):
@@ -27,12 +23,6 @@ def metadata(**overrides):
     }
     base.update(overrides)
     return base
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(tmp_path / "tasks.db")) as session:
-        yield session
 
 
 def create_report(client, fields, **meta):

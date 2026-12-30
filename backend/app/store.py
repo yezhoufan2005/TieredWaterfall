@@ -315,7 +315,7 @@ class Store:
                     payload=payload,
                 )
             ).inserted_primary_key[0]
-        return self.get_report(report_id)  # type: ignore[return-value]
+        return self._require_report(report_id)
 
     def _documents(self, report_id: int, conn=None) -> list[ReportDocument]:
         table = self.report_document_table
@@ -371,6 +371,13 @@ class Store:
             template=template,
             templateHints=hints,
         )
+
+    def _require_report(self, report_id: int) -> Report:
+        """写操作后重新读取报告；并发删除时显式报不存在，避免把 None 返回给接口层"""
+        report = self.get_report(report_id)
+        if report is None:
+            raise LookupError("报告不存在")
+        return report
 
     def get_report(self, report_id: int) -> Report | None:
         # 报告行、文档和解析任务在同一个读事务中取，避免任务刚完成时读到旧版本号
@@ -475,7 +482,7 @@ class Store:
             )
             if not result.rowcount:
                 raise Conflict
-        return self.get_report(report_id)  # type: ignore[return-value]
+        return self._require_report(report_id)
 
     def review_report(self, report_id: int, request: ReportReviewRequest) -> Report:
         with self.engine.begin() as conn:
@@ -519,7 +526,7 @@ class Store:
             )
             if not result.rowcount:
                 raise Conflict
-        return self.get_report(report_id)  # type: ignore[return-value]
+        return self._require_report(report_id)
 
     def create_parse_job(
         self, report_id: int, filename: str, kind: DocumentKind, timeout_seconds: int
@@ -617,7 +624,7 @@ class Store:
                 .where(self.reports.c.id == report_id)
                 .values(version=self.reports.c.version + 1)
             )
-        return self.get_report(report_id)  # type: ignore[return-value]
+        return self._require_report(report_id)
 
     def report_rules(self, demo: bool) -> list[ReportRule]:
         with self.engine.connect() as conn:
@@ -682,7 +689,7 @@ class Store:
                 raise LookupError
             rule = ReportRule.model_validate(payload)
             if rule.disabledAt:
-                raise Conflict("该报告级项目规则已停用")
+                raise Conflict("该规则已停用")
             now = datetime.now(UTC)
             rule = rule.model_copy(
                 update={
@@ -759,7 +766,7 @@ class Store:
                 .values(disabled_at=now, payload=rule.model_dump(mode="json"))
             )
             if result.rowcount == 0:
-                raise Conflict("该报告级项目规则已停用")
+                raise Conflict("该规则已停用")
         return rule
 
     def calls_for(self, task_id: int, source_row: int) -> list[CallRecord]:

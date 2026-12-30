@@ -1,12 +1,9 @@
 import type { ReactNode } from 'react'
 import { Button, Tooltip } from 'antd'
 import { ArrowLeft, BookPlus, ChevronDown, ChevronUp, FileText, History, PencilLine, ScanText, ShieldCheck, UserCheck } from 'lucide-react'
-import type { RecordRow, Task } from './api'
+import { StatusTag } from '../../components/ui'
+import type { RecordRow, Task } from '../../lib/api'
 
-export function Status({ row }: { row: RecordRow }) {
-  const { status } = row
-  return <span className="status" data-status={status}>{status}</span>
-}
 
 type Props = {
   row: RecordRow
@@ -33,7 +30,7 @@ export function Details({ row, standard, position, total, move, back, review, ap
       <Tooltip title="下一条"><Button type="text" size="small" aria-label="下一条" disabled={position === total - 1} icon={<ChevronDown size={17}/>} onClick={() => move(1)}/></Tooltip>
     </div>
     <div className="detail-body" key={row.id}>
-      <div className="field-title"><h3 className="code">{row.table}.{row.code}</h3><Status row={row}/></div>
+      <div className="field-title"><h3 className="code">{row.table}.{row.code}</h3><StatusTag status={status}/></div>
       <dl>
         <dt>表描述</dt><dd>{row.tableNote || '未提供'}</dd>
         <dt>字段描述</dt><dd>{row.note || '未提供'}</dd>

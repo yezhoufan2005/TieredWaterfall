@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
 import { AutoComplete, Button, Checkbox, Input, Modal, Pagination, Segmented } from 'antd'
 import { Download, FileSpreadsheet, Upload } from 'lucide-react'
-import { columns, download, parseInput } from './csv'
-import { dialogGuard, DialogActions } from './dialog'
-import { samples } from './samples'
-import { compileSearch, searchCells } from './search'
-import { EmptyState, HelpTip, Loading, Required, SearchInput } from './ui'
+import { columns, download, parseInput } from '../../lib/csv'
+import { dialogGuard, DialogActions } from '../../components/dialog'
+import { samples } from '../../lib/samples'
+import { compileSearch, searchCells } from '../../lib/search'
+import { EmptyState, HelpTip, Loading, Required, SearchInput } from '../../components/ui'
 import {
   baseVersion, disableRule, getTendencies, listRules, previewExcel,
   type Approval, type Field, type ProjectRule, type RecordRow, type Review, type Rules, type Task, type TendencyStatus,
-} from './api'
+} from '../../lib/api'
+import { dateTime as time } from '../../lib/format'
 
 type Closable = { close: () => void }
 
@@ -178,7 +179,6 @@ export function ApproveDialog({ row, busy, close, save }: Closable & {
   </Modal>
 }
 
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
 // 项目扩展库的当前状态，与本任务快照分开显示：停用只影响之后新建的任务
 function ProjectRules({ catalog, all }: { catalog: Task['catalog']; all?: boolean }) {

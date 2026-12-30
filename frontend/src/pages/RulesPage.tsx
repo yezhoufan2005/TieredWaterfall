@@ -4,13 +4,13 @@ import { BookOpen, CheckCircle2, FileText, GitCompare, ShieldCheck, Sparkles, XC
 import { AppShell } from '../app/AppShell'
 import { navigate } from '../app/router'
 import { useRefresh } from '../app/refresh'
-import { RuleCatalog } from '../Dialogs'
-import { EmptyState, Loading } from '../ui'
-import { ReportRulesPanel } from '../reports/ReportRules'
+import { RuleCatalog } from '../features/fields/FieldDialogs'
+import { EmptyState, Loading } from '../components/ui'
+import { ReportRulesPanel } from '../features/reports/ReportRules'
 import {
   getCatalog, getReportRuleDiff, listReports,
   type Catalog, type ReportSummary, type RuleDiffState,
-} from '../api'
+} from '../lib/api'
 
 function RuleDiffView() {
   const [reports, setReports] = useState<ReportSummary[]>()

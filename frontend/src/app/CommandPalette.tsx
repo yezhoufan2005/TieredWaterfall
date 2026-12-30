@@ -1,19 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Modal } from 'antd'
-import { Bot, BookOpen, FileText, LayoutDashboard, Search, Table2 } from 'lucide-react'
-import { EmptyState, SearchInput } from '../ui'
-import { listReports, listTasks, type ReportSummary, type TaskSummary } from '../api'
+import { FileText, Search, Table2 } from 'lucide-react'
+import { EmptyState, SearchInput } from '../components/ui'
+import { listReports, listTasks, type ReportSummary, type TaskSummary } from '../lib/api'
 import { navigate } from './router'
 import { useFeatures } from './features'
-import { compileSearch, searchCells } from '../search'
-
-const pages = [
-  { page: 'home', label: '工作台', to: '/', icon: LayoutDashboard },
-  { page: 'fields', label: '字段任务', to: '/fields', icon: Table2 },
-  { page: 'reports', label: '报告任务', to: '/reports', icon: FileText },
-  { page: 'rules', label: '标准与规则', to: '/rules/catalog', icon: BookOpen },
-  { page: 'model', label: '模型与评估', to: '/model/service', icon: Bot },
-]
+import { visibleNav } from './navigation'
+import { compileSearch, searchCells } from '../lib/search'
 
 // 命令面板默认由功能开关关闭，仅提供页面跳转与最近任务/报告入口，不做复杂命令
 export function CommandPalette({ open, close }: { open: boolean; close: () => void }) {
@@ -30,7 +23,7 @@ export function CommandPalette({ open, close }: { open: boolean; close: () => vo
 
   const matcher = compileSearch(query)
   const options = useMemo(() => {
-    const allowed = pages.filter(page => page.page !== 'model' || features.evaluationCenter)
+    const allowed = visibleNav(features.evaluationCenter)
     const items = [
       ...allowed.map(page => ({ label: page.label, hint: '页面', to: page.to, icon: page.icon })),
       ...tasks.map(task => ({ label: `#${task.id} ${task.name}`, hint: '字段任务', to: `/fields/${task.id}`, icon: Table2 })),

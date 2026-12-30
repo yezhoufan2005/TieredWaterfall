@@ -775,21 +775,17 @@ def parse_document(
         raise ValueError("仅支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片")
     if len(content) > MAX_DOCUMENT_BYTES:
         raise ValueError("文件超过 200 MB")
+    parsers = {
+        "pdf": lambda: _parse_pdf(name, content, ocr),
+        "docx": lambda: _parse_docx(name, content),
+        "html": lambda: _parse_html(name, content),
+        "json": lambda: _parse_json(name, content),
+        "csv": lambda: _parse_csv(name, content),
+        "image": lambda: _parse_image(name, content, ocr, vision),
+        "xlsx": lambda: _parse_xlsx(name, content),
+    }
     try:
-        if kind == "pdf":
-            document = _parse_pdf(name, content, ocr)
-        elif kind == "docx":
-            document = _parse_docx(name, content)
-        elif kind == "html":
-            document = _parse_html(name, content)
-        elif kind == "json":
-            document = _parse_json(name, content)
-        elif kind == "csv":
-            document = _parse_csv(name, content)
-        elif kind == "image":
-            document = _parse_image(name, content, ocr, vision)
-        else:
-            document = _parse_xlsx(name, content)
+        document = parsers[kind]()
     except Exception as exc:  # noqa: BLE001
         document = ReportDocument(
             filename=name,

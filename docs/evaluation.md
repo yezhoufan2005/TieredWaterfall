@@ -36,7 +36,7 @@
 
 评估脚本 `uv run --locked python -m scripts.evaluate_reports [--subset ...] [--skip-manual]` 输出 `benchmark`、`manual`、`public` 三个区块。人工核对区块逐条重算规则结论并与快照比对 `reproducible`；`synthetic` 只统计人工复核结论与规则结论的分类路径、级别、联合一致和分歧分布，`public` 只统计复核决定与分歧分布、不计算报告级准确率；模型区块汇总候选引用有效率和人工采纳率。缺少有效复核结论、来源非法或格式不符的子集会被拒绝，避免把规则结论当作人工真值。
 
-本次在默认本机数据库上运行同步得到 0 条（本地库尚无有效复核报告），生成 `manual-subset` 结构并由评估脚本验证可读，`summary` 各分母为 0；测试 [test_evaluate_reports.py](../tests/test_evaluate_reports.py) 覆盖人工结论与规则分歧、缺少人工复核拒绝、公开报告不计准确率、无正文/字段描述泄漏、同步脚本的复核失效与转复核跳过、分歧原因保留和模型候选采纳统计。
+本次在默认本机数据库上运行同步得到 0 条（本地库尚无有效复核报告），生成 `manual-subset` 结构并由评估脚本验证可读，`summary` 各分母为 0；测试 [test_evaluate_reports.py](../tests/scripts/test_evaluate_reports.py) 覆盖人工结论与规则分歧、缺少人工复核拒绝、公开报告不计准确率、无正文/字段描述泄漏、同步脚本的复核失效与转复核跳过、分歧原因保留和模型候选采纳统计。
 
 ## 报告级评估 M6.6（2026-12-28）
 
