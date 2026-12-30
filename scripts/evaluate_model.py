@@ -429,12 +429,12 @@ def freeze_state(catalog: Catalog, split: dict, model: str, base_url: str) -> di
     }
 
 
-def check_freeze(frozen: dict, current: dict) -> None:
+def check_freeze(frozen: dict, current: dict, *, skip: tuple[str, ...] = ()) -> None:
     """推断条件须与冻结记录一致。提交可以前进，但推断代码相对冻结提交不得改动"""
     changed = [
         k
         for k in ("catalog", "promptVersion", "model", "endpointFingerprint", "split")
-        if frozen[k] != current[k]
+        if k not in skip and frozen[k] != current[k]
     ]
     check_tendencies(frozen, current.get("tendencies"))
     if changed:
@@ -525,6 +525,22 @@ def main() -> None:
             check_tendencies(frozen, catalog.tendencies.version if catalog.tendencies else None)
             if config is not None:
                 check_freeze(frozen, freeze_state(catalog, split, config.model, config.base_url))
+            else:
+                # 只评分或只跑规则时无模型配置，仍核对目录、提示、切分与推断代码
+                if git("status", "--porcelain", "--untracked-files=no", "--", *INFERENCE_PATHS):
+                    raise ValueError("推断代码有未提交的改动")
+                check_freeze(
+                    frozen,
+                    {
+                        "commit": git("rev-parse", "HEAD"),
+                        "catalog": catalog.base,
+                        "tendencies": catalog.tendencies.version if catalog.tendencies else None,
+                        "promptVersion": PROMPT_VERSION,
+                        "model": frozen["model"],
+                        "endpointFingerprint": frozen["endpointFingerprint"],
+                        "split": split["version"],
+                    },
+                )
         ids = split["partitions"][args.partition]
         context = record_rows(manual_rows(args.materials / MANUAL_FILE, METADATA), ids, catalog)
         rows = sample(context, args.sample) if args.sample else context

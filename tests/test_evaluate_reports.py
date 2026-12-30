@@ -94,8 +94,8 @@ def test_public_structure_counts_and_manual_status(tmp_path):
     assert "合成正文" not in json.dumps(result, ensure_ascii=False)
 
 
-def test_public_structure_missing_folder():
-    result = public_structure(__import__("pathlib").Path("/tmp/not-exists-report-folder"))
+def test_public_structure_missing_folder(tmp_path):
+    result = public_structure(tmp_path / "not-exists-report-folder")
     assert result["available"] is False and result["files"] == [] and result["summary"] == {}
 
 

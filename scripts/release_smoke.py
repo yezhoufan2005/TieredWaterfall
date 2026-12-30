@@ -18,7 +18,16 @@ from pathlib import Path
 
 APP = Path("/app")
 FORBIDDEN = ("materials", ".local", ".env")
-MODEL_VARS = ("TW_MODEL_BASE_URL", "TW_MODEL_API_KEY", "TW_MODEL_NAME", "TW_MODEL_PROXY")
+MODEL_VARS = (
+    "TW_MODEL_BASE_URL",
+    "TW_MODEL_API_KEY",
+    "TW_MODEL_NAME",
+    "TW_MODEL_PROXY",
+    "TW_VISION_BASE_URL",
+    "TW_VISION_API_KEY",
+    "TW_VISION_NAME",
+    "TW_VISION_PROXY",
+)
 SAMPLE = [
     {"id": 1, "table": "ST_RIVER_R", "tableNote": "河道水情表", "code": "Z", "note": "实时水位"},
     {"id": 2, "table": "DEMO_IRR", "tableNote": "灌区信息", "code": "IRNM", "note": "灌区名称"},
@@ -56,6 +65,9 @@ def offline_check(url: str = "https://example.com", timeout: float = 3) -> None:
     try:
         with urllib.request.urlopen(url, timeout=timeout):
             raise SystemExit("断网演练失败：容器仍可访问外网")
+    except urllib.error.HTTPError as exc:
+        # 收到 HTTP 响应说明网络可达，同样视为断网演练失败
+        raise SystemExit("断网演练失败：容器仍可访问外网") from exc
     except (urllib.error.URLError, OSError):
         return
 
@@ -77,7 +89,7 @@ def smoke(base: str) -> dict:
     wait_ready(base)
     if b'id="root"' not in request(base + "/"):
         raise SystemExit("首页缺少挂载节点")
-    request(base + "/water.svg")
+    request(base + "/icon.svg")
     tendencies = json.loads(request(base + "/api/tendencies"))
     if tendencies["available"]:
         raise SystemExit("干净环境不应带有业务倾向")
