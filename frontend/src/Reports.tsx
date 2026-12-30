@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AppShell } from './app/AppShell'
 import { useRefresh } from './app/refresh'
 import { navigate } from './app/router'
@@ -29,6 +29,15 @@ export function Reports() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [dialog, setDialog] = useState<ReportDialog | 'sample' | undefined>(() => new URLSearchParams(location.search).get('create') === '1' ? 'create' : undefined)
+  // 旧链接 /reports?task=编号 新建报告时预选该字段任务
+  const [presetTask] = useState<number | undefined>(() => {
+    const value = Number(new URLSearchParams(location.search).get('task'))
+    return Number.isInteger(value) && value > 0 ? value : undefined
+  })
+  const closeCreate = () => {
+    setDialog(undefined)
+    if (presetTask !== undefined) history.replaceState(null, '', '/reports')
+  }
   const [checked, setChecked] = useState<number[]>([])
   const [deleting, setDeleting] = useState(false)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('全部状态')
@@ -41,6 +50,7 @@ export function Reports() {
 
   function reload() {
     listReports().then(items => {
+      setError('')
       setReports(items)
       setChecked(current => current.filter(id => items.some(item => item.id === id)))
     }).catch(e => setError(e instanceof Error ? e.message : '报告加载失败'))
@@ -64,7 +74,6 @@ export function Reports() {
   }
 
   const types = Array.from(new Set((reports ?? []).map(item => item.reportType).filter(Boolean))) as string[]
-  const needle = query.trim().toLowerCase()
   const matcher = compileSearch(query)
   const rangeStart = timeFilter?.[0]?.startOf('day').valueOf()
   const rangeEnd = timeFilter?.[1]?.endOf('day').valueOf()
@@ -75,9 +84,7 @@ export function Reports() {
       const created = new Date(item.createdAt).getTime()
       if (created < rangeStart || created > rangeEnd) return false
     }
-    if (matcher && !matcher(searchCells(`#${item.id}`, item.name, item.reportType, item.path, item.status))) return false
-    if (needle && !matcher && !`#${item.id} ${item.name} ${item.reportType} ${item.path} ${item.status}`.toLowerCase().includes(needle)) return false
-    return true
+    return !matcher || matcher(searchCells(`#${item.id}`, item.name, item.reportType, item.path, item.status))
   })
   const pages = Math.max(1, Math.ceil(visible.length / pageSize))
   const current = Math.min(page, pages)
@@ -171,7 +178,8 @@ export function Reports() {
       </section>
     </div>
     {(dialog === 'create' || dialog === 'sample') && <CreateReportDialog busy={busy} sample={dialog === 'sample'}
-      close={() => setDialog(undefined)}
+      taskId={dialog === 'create' ? presetTask : undefined}
+      close={closeCreate}
       save={(name, selectedTask, meta, templateId, sample) => {
         setBusy(true)
         const body = sample
@@ -198,10 +206,9 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
     return step === null ? null : Math.min(reportGuideSteps.length - 1, Math.max(0, Number(step) || 0))
   })
   const [toast, context] = message.useMessage()
-  const lastParsing = useRef<number>(0)
 
   function reload() {
-    getReport(reportId).then(setReport).catch(e => setError(e instanceof Error ? e.message : '报告加载失败'))
+    getReport(reportId).then(value => { setError(''); setReport(value) }).catch(e => setError(e instanceof Error ? e.message : '报告加载失败'))
   }
   useRefresh(reload)
   useEffect(() => {
@@ -233,7 +240,6 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
   useEffect(() => {
     if (!report || !parsing) return
     let cancelled = false
-    lastParsing.current = Date.now()
     const timer = setInterval(async () => {
       try {
         const next = await getReport(report.id)
@@ -341,8 +347,6 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
           const updated = await adoptReportCandidate(report.id, { version: report.version, candidateIndex, reason })
           setReport(updated)
           toast.success('已采纳模型候选，结论已重新推导')
-        } catch (e) {
-          toast.error(e instanceof Error ? e.message : '采纳失败')
         } finally {
           setBusy(false)
         }

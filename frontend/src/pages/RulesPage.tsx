@@ -15,25 +15,28 @@ import {
 function RuleDiffView() {
   const [reports, setReports] = useState<ReportSummary[]>()
   const [reportId, setReportId] = useState<number>()
-  const [diff, setDiff] = useState<RuleDiffState>()
+  const [state, setState] = useState<{ id: number; diff: RuleDiffState } | undefined>()
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   useRefresh(() => setReload(value => value + 1))
 
   useEffect(() => {
     listReports().then(items => {
+      setError('')
       setReports(items)
-      setReportId(items[0]?.id)
+      setReportId(current => current && items.some(item => item.id === current) ? current : items[0]?.id)
     }).catch(failure => setError(failure instanceof Error ? failure.message : '报告列表加载失败'))
   }, [reload])
 
   useEffect(() => {
     if (!reportId) return
     let cancelled = false
-    getReportRuleDiff(reportId).then(next => { if (!cancelled) { setDiff(next); setError('') } })
+    getReportRuleDiff(reportId).then(next => { if (!cancelled) { setState({ id: reportId, diff: next }); setError('') } })
       .catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : '规则版本差异加载失败') })
     return () => { cancelled = true }
   }, [reportId, reload])
+
+  const diff = state && state.id === reportId ? state.diff : undefined
 
   if (error) return <p className="error" role="alert">{error}</p>
   if (!reports) return <Loading text="正在载入报告…"/>
@@ -90,7 +93,8 @@ export function RulesPage({ tab = 'catalog' }: { tab?: string }) {
   const [reload, setReload] = useState(0)
   useRefresh(() => setReload(value => value + 1))
   useEffect(() => {
-    getCatalog().then(setCatalog).catch(failure => setError(failure instanceof Error ? failure.message : '规则目录加载失败'))
+    getCatalog().then(next => { setError(''); setCatalog(next) })
+      .catch(failure => setError(failure instanceof Error ? failure.message : '规则目录加载失败'))
   }, [reload])
   const ruleCount = catalog ? Object.values(catalog.rules).reduce((sum, options) => sum + options.length, 0)
     + Object.keys(catalog.fieldRules ?? {}).length + Object.keys(catalog.projectRules ?? {}).length : 0

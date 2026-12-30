@@ -7,7 +7,7 @@ import { useRefresh } from '../app/refresh'
 import { navigate } from '../app/router'
 import { createTask, getEvaluation, listReports, listTasks, type EvaluationState, type ReportSummary, type TaskSummary } from '../api'
 import { EvaluationSummaryCard } from '../evaluation'
-import { Loading } from '../ui'
+import { EmptyState, Loading } from '../ui'
 import { samples } from '../samples'
 
 const order = ['待确认', '待复核', '已匹配', '已复核'] as const
@@ -36,7 +36,8 @@ export function HomePage() {
       listTasks().then(value => { if (!stopped) setTasks(value) }),
       listReports().then(value => { if (!stopped) setReports(value) }),
       getEvaluation().then(value => { if (!stopped) setEvaluation(value) }).catch(() => {}),
-    ]).catch(failure => { if (!stopped) setError(failure instanceof Error ? failure.message : '概览加载失败') })
+    ]).then(() => { if (!stopped) setError('') })
+      .catch(failure => { if (!stopped) setError(failure instanceof Error ? failure.message : '概览加载失败') })
     return () => { stopped = true }
   }, [refresh])
 
@@ -52,7 +53,7 @@ export function HomePage() {
     }
   }
 
-  const loading = tasks === undefined || reports === undefined
+  const loading = !error && (tasks === undefined || reports === undefined)
   const statusCounts = (tasks ?? []).reduce<Record<string, number>>((sum, task) => {
     for (const [name, count] of Object.entries(task.statuses ?? {})) sum[name] = (sum[name] ?? 0) + count
     return sum
@@ -84,8 +85,8 @@ export function HomePage() {
           <h1>工作台</h1>
         </div>
       </div>
-      {error && <p className="notice" role="alert">{error}</p>}
-      {loading ? <Loading text="正在载入本机任务与报告…"/> : empty ? <section className="empty-hero">
+      {error ? <EmptyState icon={<Presentation size={28}/>} title={`概览加载失败：${error}`}
+        action={<Button onClick={() => setRefresh(value => value + 1)}>重试</Button>}/> : loading ? <Loading text="正在载入本机任务与报告…"/> : empty ? <section className="empty-hero">
         <Presentation size={34}/>
         <h2>从一份字段清单或合成样例开始</h2>
         <p>系统会先用标准规则给出可解释的术语、分类路径和级别建议，再交由人工复核确认。所有数据只保存在本机</p>

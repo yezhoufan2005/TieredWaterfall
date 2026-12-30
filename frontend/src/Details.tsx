@@ -57,7 +57,7 @@ export function Details({ row, standard, position, total, move, back, review, ap
           <p className="source"><FileText size={14}/>{result.source}</p>
           {result.reference && status !== '已复核' && <p className="notice">仅有标准参考值。实际级别还需结合数据规模、覆盖范围与使用场景核定</p>}
           {result.source.startsWith('业务倾向') && status !== '已复核' && <p className="notice">按人工结果归纳的业务倾向匹配，带主观性，与标准不冲突但不是标准结论</p>}
-          {project && <p className="notice">按本项目人工批准的扩展规则匹配，规则库原有候选 {candidates.length - 1} 条，可在人工复核中改选</p>}
+          {project && <p className="notice">按本项目人工批准的扩展规则匹配，规则库原有候选 {Math.max(0, candidates.length - 1)} 条，可在人工复核中改选</p>}
           {status === '已复核' && approve && row.history.at(-1)?.choice && <Button className="adopt" icon={<BookPlus size={15}/>} onClick={approve}>批准为项目规则</Button>}
         </> : candidates.length ? <>
           <p className="notice">{row.relatedTerm ? `仅字段名「${row.relatedTerm}」相同，需核对业务对象和用途` : '同一术语有多条规则，需核对所属业务'}</p>

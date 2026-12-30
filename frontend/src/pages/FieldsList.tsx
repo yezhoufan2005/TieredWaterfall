@@ -30,6 +30,7 @@ export function FieldsPage() {
 
   function reload() {
     listTasks().then(items => {
+      setError('')
       setTasks(items)
       setChecked(current => current.filter(id => items.some(item => item.id === id)))
     }).catch(failure => setError(failure instanceof Error ? failure.message : '任务加载失败'))
@@ -117,9 +118,7 @@ export function FieldsPage() {
         </div>
         {error ? <p className="error" role="alert">{error}</p> : !tasks ? <Loading text="正在载入字段任务…"/>
           : !visible.length ? <EmptyState icon={<FileSpreadsheet size={28}/>} title={tasks.length ? '没有符合条件的任务' : '还没有字段任务'}
-            action={!tasks.length
-              ? <Button type="primary" icon={<Upload size={15}/>} onClick={() => setImporting('file')}>导入字段</Button>
-              : <Button onClick={() => { setStatus('全部状态'); setTimeFilter(null); setQuery(''); setPage(1) }}>清除筛选</Button>}/>
+            action={tasks.length ? <Button onClick={() => { setStatus('全部状态'); setTimeFilter(null); setQuery(''); setPage(1) }}>清除筛选</Button> : undefined}/>
           : <>
             <div className="table-wrap">
               <div className="table-head">

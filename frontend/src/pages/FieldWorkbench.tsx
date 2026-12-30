@@ -213,6 +213,7 @@ function Workbench({ initial }: {initial: Task}) {
   async function load(fields: Field[], name: string, tendencies = false) {
     const created = await createTask(fields, name, tendencies)
     setTask(created)
+    setRun(null)
     setSelected(fields[0].id)
     setChecked([])
     resetView()
@@ -281,7 +282,7 @@ function Workbench({ initial }: {initial: Task}) {
   async function batch(ids: number[], reason: string) {
     const { adopted, skipped } = await adoptBatch(task.id, ids, reason)
     const changed = new Map(adopted.map(r => [r.id, r]))
-    setTask({...task, rows: rows.map(r => changed.get(r.id) ?? r)})
+    setTask(old => ({...old, rows: old.rows.map(r => changed.get(r.id) ?? r)}))
     const left = Object.keys(skipped).length
     toast.success(`已采纳 ${adopted.length} 条${left ? `，${left} 条未采纳：${[...new Set(Object.values(skipped))].join('、')}` : ''}`)
   }
@@ -289,7 +290,7 @@ function Workbench({ initial }: {initial: Task}) {
   async function batchReview(path: string, grade: number, reason: string) {
     const { reviewed, skipped } = await reviewBatch(task.id, checked, path, grade, reason)
     const changed = new Map(reviewed.map(r => [r.id, r]))
-    setTask({...task, rows: rows.map(r => changed.get(r.id) ?? r)})
+    setTask(old => ({...old, rows: old.rows.map(r => changed.get(r.id) ?? r)}))
     setChecked([])
     const left = Object.keys(skipped).length
     toast.success(`已批量复核 ${reviewed.length} 条${left ? `，${left} 条跳过：${[...new Set(Object.values(skipped))].join('、')}` : ''}`)
@@ -304,11 +305,20 @@ function Workbench({ initial }: {initial: Task}) {
     const updated = adoptReason === undefined
       ? await review(task.id, active.id, change)
       : await adopt(task.id, active.id, active.history.length, adoptReason)
-    setTask({...task, rows: rows.map(r => r.id === active.id ? updated : r)})
+    const rowsNext = rows.map(r => r.id === active.id ? updated : r)
+    setTask(old => ({...old, rows: rowsNext}))
     // 保留筛选和页码。复核后不再符合当前筛选时转到原位置的下一条，便于逐条处理
     const leaves = (filter !== '全部字段' && updated.status !== filter)
       || (filter === '待复核' && reason !== '全部原因' && updated.reason !== reason) || !matches(updated)
-    const next = leaves ? visible[position + 1] ?? visible[position - 1] : updated
+    let next: RecordRow | undefined = updated
+    if (leaves) {
+      const remaining = rowsNext.filter(r => (filter === '全部字段' || r.status === filter)
+        && (filter !== '待复核' || reason === '全部原因' || r.reason === reason) && matches(r))
+      const at = Math.min(position, remaining.length - 1)
+      next = at >= 0 ? remaining[at] : undefined
+      // 跨页时跟随下一条所在页，避免选中项落到其他页
+      if (next) setPage(Math.floor(at / PAGE_SIZE) + 1)
+    }
     setSelected(next?.id ?? -1)
     const saved = updated.status === '已复核' ? '已保存复核结论' : '术语已更新，分类分级已重新判定'
     toast.success(leaves ? `${saved}，该字段已移出当前筛选` : saved)

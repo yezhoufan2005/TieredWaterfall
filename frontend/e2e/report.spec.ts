@@ -52,7 +52,7 @@ test('报告工作台创建、上下文提级、复核、字段变化联动与�
   await page.getByRole('button', { name: '模型辅助' }).click()
   const assistDialog = page.getByRole('dialog')
   await expect(assistDialog).toContainText('报告模型辅助')
-  await expect(assistDialog).toContainText(/提示版本 report-assist-v1|未配置模型服务/)
+  await expect(assistDialog).toContainText(/当前模型|未配置模型服务/)
   await assistDialog.getByText('当前外发模式将发送的报告证据').click()
   await expect(assistDialog).toContainText('[D1]')
   await expect(assistDialog).toContainText('全年供水量 120 亿立方米')

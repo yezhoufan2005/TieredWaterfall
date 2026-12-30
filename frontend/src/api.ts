@@ -184,32 +184,12 @@ export async function listReports(): Promise<ReportSummary[]> {
 }
 
 export async function deleteReport(report_id: number): Promise<void> {
-  const { error } = await api.DELETE('/api/reports/{report_id}', { params: { path: { report_id } } })
-  if (error) throw new Error(typeof error.detail === 'string' ? error.detail : '删除报告失败')
+  const { response, error } = await api.DELETE('/api/reports/{report_id}', { params: { path: { report_id } } })
+  if (!response.ok) throw new Error(typeof error?.detail === 'string' ? error.detail : `删除失败（${response.status}）`)
 }
 
 export async function getReport(report_id: number): Promise<Report> {
   return unwrap(await api.GET('/api/reports/{report_id}', { params: { path: { report_id } } }))
-}
-
-// 批量导出由后端打包 ZIP，直接取二进制响应，避免解析为 JSON
-export async function exportReports(ids: number[]): Promise<Blob> {
-  const response = await fetch('/api/reports/export', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ ids }),
-  })
-  if (!response.ok) {
-    let detail = ''
-    try {
-      const data = await response.json() as { detail?: unknown }
-      detail = typeof data.detail === 'string' ? data.detail : ''
-    } catch {
-      // 非 JSON 响应时使用状态码提示
-    }
-    throw new Error(detail || `批量导出失败（${response.status}）`)
-  }
-  return response.blob()
 }
 
 export async function createReport(body: ReportRequest): Promise<Report> {

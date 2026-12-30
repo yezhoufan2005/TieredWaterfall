@@ -114,10 +114,7 @@ export function MetadataForm({ value, onChange, basic, hideTitle }: {
     {associations.map((item, index) => <div className="context-row association-row" key={index}>
       <Select value={item.kind} onChange={next => setAssociation(index, {...item, kind: next})}
         options={associationKinds.map(kind => ({ value: kind, label: kind }))}/>
-      <Input value={item.rowIds.join(',')} onChange={e => setAssociation(index, {
-        ...item,
-        rowIds: e.target.value.split(/[,，\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0),
-      })} placeholder="字段来源序号"/>
+      <RowIdsInput value={item.rowIds} onChange={rowIds => setAssociation(index, {...item, rowIds})}/>
       <Input value={item.description} onChange={e => setAssociation(index, {...item, description: e.target.value})}
         placeholder="关联说明"/>
       <Input value={item.source} onChange={e => setAssociation(index, {...item, source: e.target.value})}
@@ -128,6 +125,23 @@ export function MetadataForm({ value, onChange, basic, hideTitle }: {
     </>
     }
   </div>
+}
+
+// 字段来源序号输入保留原始文本，避免输入分隔符时被即时解析吞掉
+export function RowIdsInput({ value, onChange }: { value: number[]; onChange: (next: number[]) => void }) {
+  const joined = value.join(',')
+  const [draft, setDraft] = useState({ joined, text: joined })
+  // 外部重置时以传入值为准
+  const text = draft.joined === joined ? draft.text : joined
+  return <Input value={text} onChange={e => {
+    const ids = parseIds(e.target.value)
+    setDraft({ joined: ids.join(','), text: e.target.value })
+    onChange(ids)
+  }} placeholder="字段来源序号"/>
+}
+
+function parseIds(text: string): number[] {
+  return text.split(/[,，\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0)
 }
 
 // 长任务耗时按秒展示，超过一分钟显示分秒
