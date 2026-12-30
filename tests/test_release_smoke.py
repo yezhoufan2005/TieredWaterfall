@@ -49,5 +49,8 @@ def test_offline_check_passes_when_external_unreachable_and_rejects_reachable():
         try:
             with pytest.raises(SystemExit, match="仍可访问外网"):
                 offline_check(f"http://127.0.0.1:{server.server_port}/", timeout=1)
+            # 收到 HTTP 错误状态也说明网络可达
+            with pytest.raises(SystemExit, match="仍可访问外网"):
+                offline_check(f"http://127.0.0.1:{server.server_port}/missing.txt", timeout=1)
         finally:
             server.shutdown()
