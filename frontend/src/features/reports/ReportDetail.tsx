@@ -1,10 +1,12 @@
 import { useRef } from 'react'
 import { Button } from 'antd'
 import { ClipboardList, FileCheck2, FileText, GitCompare, History, ListChecks, ScrollText, ShieldCheck, SlidersHorizontal, Upload, UserCheck } from 'lucide-react'
-import { navigate } from '../app/router'
-import type { Report, RuleDiffState } from '../api'
-import { EmptyState } from '../ui'
-import { Elapsed, sceneKeys, stamp } from './shared'
+import { navigate } from '../../app/router'
+import type { Report, RuleDiffState } from '../../lib/api'
+import { EmptyState } from '../../components/ui'
+import { dateTimeSecond as stamp } from '../../lib/format'
+import { Elapsed, StatusTag } from '../../components/ui'
+import { sceneKeys } from './shared'
 
 // 报告详情面板（左栏）：结论、调整依据、证据链、上下文、规则版本差异、模板检查与复核记录
 export function ReportDetail({ report, ruleDiff, context }: {
@@ -18,7 +20,7 @@ export function ReportDetail({ report, ruleDiff, context }: {
       <Button size="small" icon={<SlidersHorizontal size={14}/>} onClick={context}>调整上下文</Button></div>
     <div className="detail-body">
       <div className="field-title"><h3>{report.metadata.title}</h3>
-        <span className="status" data-status={conclusion.status}>{conclusion.status}</span></div>
+        <StatusTag status={conclusion.status}/></div>
       <dl>
         <dt>报告类型</dt><dd>{report.metadata.reportType || '未填写'}</dd>
         <dt>类型模板</dt><dd>{report.template ? `${report.template.name} · ${report.template.version}` : '未指定'}</dd>

@@ -4,9 +4,10 @@ import { ListChecks, ShieldCheck } from 'lucide-react'
 import {
   createReportRule, disableReportRule, listReportRules, previewReportRule,
   type ReportRule, type RuleImpact,
-} from '../api'
-import { HelpTip, Required } from '../ui'
-import { ruleEffects, ruleFactors, stamp } from './shared'
+} from '../../lib/api'
+import { HelpTip, Required } from '../../components/ui'
+import { dateTimeSecond as stamp } from '../../lib/format'
+import { ruleEffects, ruleFactors } from './shared'
 
 type RuleForm = {
   name: string

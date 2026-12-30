@@ -5,13 +5,13 @@ import { AppShell } from '../app/AppShell'
 import { useFeatures } from '../app/features'
 import { useRefresh } from '../app/refresh'
 import { navigate } from '../app/router'
-import { createTask, getEvaluation, listReports, listTasks, type EvaluationState, type ReportSummary, type TaskSummary } from '../api'
-import { EvaluationSummaryCard } from '../evaluation'
-import { EmptyState, Loading } from '../ui'
-import { samples } from '../samples'
+import { createTask, getEvaluation, listReports, listTasks, type EvaluationState, type ReportSummary, type TaskSummary } from '../lib/api'
+import { EvaluationSummaryCard } from '../features/evaluation/EvaluationPanels'
+import { EmptyState, Loading } from '../components/ui'
+import { samples } from '../lib/samples'
+import { dateTime as time } from '../lib/format'
 
 const order = ['待确认', '待复核', '已匹配', '已复核'] as const
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
 function flag(key: string) {
   try { return localStorage.getItem(key) === '1' } catch { return false }

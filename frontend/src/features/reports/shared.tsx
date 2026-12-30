@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Button, Input, Select } from 'antd'
 import { Plus, Trash2 } from 'lucide-react'
-import type { ReportMetadata } from '../api'
-import { HelpTip, Required } from '../ui'
+import type { ReportMetadata } from '../../lib/api'
+import { HelpTip, Required } from '../../components/ui'
 
 export type ContextItem = NonNullable<ReportMetadata['context']>[number]
 export type Association = NonNullable<ReportMetadata['associations']>[number]
@@ -28,22 +28,6 @@ export const emptyMeta = (): ReportMetadata => ({
   },
   associations: [],
 })
-
-export const count = new Intl.NumberFormat('zh-CN')
-export const stamp = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })
-
-// 运行中任务按秒刷新已用时间，状态只在定时回调中更新
-export function Elapsed({ start, active }: { start?: string | null; active: boolean }) {
-  const [state, setState] = useState<{ start?: string; ms: number }>({ ms: 0 })
-  useEffect(() => {
-    if (!active || !start) return
-    const started = new Date(start).getTime()
-    const timer = setInterval(() => setState({ start, ms: Date.now() - started }), 1000)
-    return () => clearInterval(timer)
-  }, [start, active])
-  const ms = active && start && state.start === start ? state.ms : 0
-  return <>{formatElapsed(ms)}</>
-}
 
 export function MetadataForm({ value, onChange, basic, hideTitle }: {
   value: ReportMetadata
@@ -142,11 +126,4 @@ export function RowIdsInput({ value, onChange }: { value: number[]; onChange: (n
 
 function parseIds(text: string): number[] {
   return text.split(/[,，\s]+/).map(Number).filter(n => Number.isInteger(n) && n > 0)
-}
-
-// 长任务耗时按秒展示，超过一分钟显示分秒
-export function formatElapsed(ms: number): string {
-  const seconds = Math.max(0, Math.floor(ms / 1000))
-  if (seconds < 60) return `${seconds} 秒`
-  return `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒`
 }

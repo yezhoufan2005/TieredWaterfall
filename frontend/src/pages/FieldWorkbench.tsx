@@ -4,20 +4,20 @@ import { Bot, Download, FileSpreadsheet, Keyboard, Lightbulb, PanelRight } from 
 import { AppShell } from '../app/AppShell'
 import { navigate } from '../app/router'
 import { useRefresh } from '../app/refresh'
-import { Details, Status } from '../Details'
-import { ApproveDialog, ReviewDialog } from '../Dialogs'
+import { Details } from '../features/fields/FieldDetail'
+import { ApproveDialog, ReviewDialog } from '../features/fields/FieldDialogs'
 import {
   adopt, adoptBatch, approveRule, baseVersion, cancelRun, createTask, getModel, getTask, review, reviewBatch, runStatus, startRun, taskExportUrl,
   type Approval, type Field, type RecordRow, type Review, type RunState, type Task,
-} from '../api'
-import { BatchAdoptDialog, BatchReviewDialog } from '../Batch'
-import { DialogActions } from '../dialog'
-import { download, exportCsv } from '../csv'
-import { Guide, steps } from '../Guide'
-import { AdoptDialog, ModelDialog, SuggestionView, passed } from '../Model'
-import { samples } from '../samples'
-import { compileSearch, searchCells } from '../search'
-import { EmptyState, Loading, SearchInput } from '../ui'
+} from '../lib/api'
+import { BatchAdoptDialog, BatchReviewDialog } from '../features/fields/BatchDialogs'
+import { DialogActions } from '../components/dialog'
+import { download, exportCsv } from '../lib/csv'
+import { Guide, steps } from '../features/fields/FieldGuide'
+import { AdoptDialog, ModelDialog, SuggestionView, passed } from '../features/fields/ModelAssist'
+import { samples } from '../lib/samples'
+import { compileSearch, searchCells } from '../lib/search'
+import { EmptyState, Loading, SearchInput, StatusTag } from '../components/ui'
 
 const filters = ['全部字段', '待确认', '待复核', '已匹配', '已复核'] as const
 type Filter = typeof filters[number]
@@ -405,7 +405,7 @@ function Workbench({ initial }: {initial: Task}) {
                   <td>{term || <span className="muted">未确认</span>}</td>
                   <td>{result?.path || (term ? '待核对' : '–')}</td>
                   <td>{result ? <span className="grade">{result.grade} 级{result.reference && status !== '已复核' && <small>参考</small>}</span> : '–'}</td>
-                  <td><Status row={row}/>{row.reason && <small className="reason">{row.reason}</small>}</td>
+                  <td><StatusTag status={row.status}/>{row.reason && <small className="reason">{row.reason}</small>}</td>
                 </tr>
               })}</tbody>
             </table>

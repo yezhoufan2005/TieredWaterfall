@@ -1,6 +1,7 @@
-import type { ComponentProps, ReactNode } from 'react'
+import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
 import { Button, Input, Tooltip } from 'antd'
 import { ChevronLeft, ChevronRight, CircleHelp, RotateCcw, Search, X } from 'lucide-react'
+import { formatElapsed } from '../lib/format'
 
 type SearchProps = {
   value: string
@@ -90,4 +91,22 @@ export function GuideShell({ step, total, title, action, label = '演示引导',
     </div>
     {children}
   </section>
+}
+
+// 运行中任务按秒刷新已用时间，状态只在定时回调中更新，避免父组件每秒重渲染
+export function Elapsed({ start, active }: { start?: string | null; active: boolean }) {
+  const [state, setState] = useState<{ start?: string; ms: number }>({ ms: 0 })
+  useEffect(() => {
+    if (!active || !start) return
+    const started = new Date(start).getTime()
+    const timer = setInterval(() => setState({ start, ms: Date.now() - started }), 1000)
+    return () => clearInterval(timer)
+  }, [start, active])
+  const ms = active && start && state.start === start ? state.ms : 0
+  return <>{formatElapsed(ms)}</>
+}
+
+// 状态标签：字段、报告与解析任务共用同一套文字与颜色语义
+export function StatusTag({ status, label }: { status: string; label?: string }) {
+  return <span className="status" data-status={status}>{label ?? status}</span>
 }

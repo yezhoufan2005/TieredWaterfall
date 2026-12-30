@@ -5,13 +5,12 @@ import { AppShell } from '../app/AppShell'
 import { useRefresh } from '../app/refresh'
 import { useFeatures } from '../app/features'
 import { navigate } from '../app/router'
-import { dialogGuard, DialogActions } from '../dialog'
-import { EvaluationPanel } from '../evaluation'
-import { getEvaluation, getModel, saveModelConfig, saveSettings, type EvaluationState, type ModelSettings, type ModelStatus } from '../api'
-import { FieldLabel, Loading } from '../ui'
+import { dialogGuard, DialogActions } from '../components/dialog'
+import { EvaluationPanel } from '../features/evaluation/EvaluationPanels'
+import { getEvaluation, getModel, saveModelConfig, saveSettings, type EvaluationState, type ModelSettings, type ModelStatus } from '../lib/api'
+import { FieldLabel, Loading } from '../components/ui'
+import { count as number, dateTime as time } from '../lib/format'
 
-const number = new Intl.NumberFormat('zh-CN')
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
 // 后端返回的日计数起点是 ISO 时间，展示时转成本地时间，避免原始串撑破行宽
 function dayStart(value: string) {

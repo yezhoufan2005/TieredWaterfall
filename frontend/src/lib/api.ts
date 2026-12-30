@@ -1,5 +1,5 @@
 import createClient from 'openapi-fetch'
-import type { components, paths } from './schema'
+import type { components, paths } from '../schema'
 
 type Schemas = components['schemas']
 export type Field = Schemas['Metadata']
@@ -20,19 +20,18 @@ export type CallRecord = Schemas['CallRecord']
 export type Report = Schemas['Report']
 export type ReportSummary = Schemas['ReportSummary']
 export type ReportMetadata = Schemas['ReportMetadata']
-export type ReportRequest = Schemas['ReportRequest']
-export type ReportReview = Schemas['ReportReviewRequest']
-export type ReportMetadataRequest = Schemas['ReportMetadataRequest']
+type ReportRequest = Schemas['ReportRequest']
+type ReportReview = Schemas['ReportReviewRequest']
+type ReportMetadataRequest = Schemas['ReportMetadataRequest']
 export type ReportRule = Schemas['ReportRule']
 export type ReportRuleRequest = Schemas['ReportRuleRequest']
-export type ReportRuleDisableRequest = Schemas['ReportRuleDisableRequest']
+type ReportRuleDisableRequest = Schemas['ReportRuleDisableRequest']
 export type RuleDiffState = Schemas['RuleDiffState']
 export type RuleImpact = Schemas['RuleImpact']
 export type ReportModelState = Schemas['ReportModelState']
 export type ReportCallRecord = Schemas['ReportCallRecord']
-export type ReportAdoptRequest = Schemas['ReportAdoptRequest']
+type ReportAdoptRequest = Schemas['ReportAdoptRequest']
 export type ReportTemplate = Schemas['ReportTemplate']
-export type ParseJob = Schemas['ParseJob']
 export type Features = Schemas['Features']
 export type Catalog = Schemas['Catalog']
 export type EvaluationState = Schemas['EvaluationState']
@@ -48,6 +47,20 @@ function unwrap<T>(response: { data?: T; error?: unknown; response: Response }):
   if (response.data !== undefined) return response.data
   const detail = (response.error as {detail?: unknown})?.detail
   throw new Error(typeof detail === 'string' ? detail : `请求失败（${response.response.status}），请检查输入或服务状态`)
+}
+
+// 无返回体的请求只关心成败，错误信息统一取后端的 detail
+async function remove(response: Promise<{ response: Response; error?: unknown }>): Promise<void> {
+  const { response: result, error } = await response
+  if (result.ok) return
+  const detail = (error as {detail?: unknown})?.detail
+  throw new Error(typeof detail === 'string' ? detail : `请求失败（${result.status}）`)
+}
+
+function upload(file: File): FormData {
+  const form = new FormData()
+  form.append('file', file)
+  return form
 }
 
 export async function getFeatures(): Promise<Features> {
@@ -75,11 +88,7 @@ export async function getTask(task_id: number): Promise<Task> {
 }
 
 export async function deleteTask(task_id: number): Promise<void> {
-  const { response, error } = await api.DELETE('/api/tasks/{task_id}', { params: { path: { task_id } } })
-  if (!response.ok) {
-    const detail = (error as {detail?: unknown})?.detail
-    throw new Error(typeof detail === 'string' ? detail : `删除失败（${response.status}）`)
-  }
+  return remove(api.DELETE('/api/tasks/{task_id}', { params: { path: { task_id } } }))
 }
 
 export async function getModel(): Promise<ModelStatus> {
@@ -113,8 +122,7 @@ export async function startRun(task_id: number, rows: number[] | null, retry = f
 }
 
 export async function cancelRun(task_id: number): Promise<void> {
-  const { response } = await api.DELETE('/api/tasks/{task_id}/model', { params: { path: { task_id } } })
-  if (!response.ok) throw new Error(`取消失败（${response.status}）`)
+  return remove(api.DELETE('/api/tasks/{task_id}/model', { params: { path: { task_id } } }))
 }
 
 export async function callRecords(task_id: number, row_id: number): Promise<CallRecord[]> {
@@ -169,14 +177,7 @@ export async function review(task_id: number, row_id: number, body: Review): Pro
 }
 
 export async function previewExcel(file: File): Promise<Schemas['Preview']> {
-  return unwrap(await api.POST('/api/preview', {
-    body: { file: file.name },
-    bodySerializer: () => {
-      const form = new FormData()
-      form.append('file', file)
-      return form
-    },
-  }))
+  return unwrap(await api.POST('/api/preview', { body: { file: file.name }, bodySerializer: () => upload(file) }))
 }
 
 export async function listReports(): Promise<ReportSummary[]> {
@@ -184,8 +185,7 @@ export async function listReports(): Promise<ReportSummary[]> {
 }
 
 export async function deleteReport(report_id: number): Promise<void> {
-  const { response, error } = await api.DELETE('/api/reports/{report_id}', { params: { path: { report_id } } })
-  if (!response.ok) throw new Error(typeof error?.detail === 'string' ? error.detail : `删除失败（${response.status}）`)
+  return remove(api.DELETE('/api/reports/{report_id}', { params: { path: { report_id } } }))
 }
 
 export async function getReport(report_id: number): Promise<Report> {
@@ -218,11 +218,7 @@ export async function uploadReportDocument(report_id: number, file: File): Promi
   return unwrap(await api.POST('/api/reports/{report_id}/documents', {
     params: { path: { report_id }, query: { background: true } },
     body: { file: file.name },
-    bodySerializer: () => {
-      const form = new FormData()
-      form.append('file', file)
-      return form
-    },
+    bodySerializer: () => upload(file),
   }))
 }
 

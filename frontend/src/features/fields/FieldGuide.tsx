@@ -1,5 +1,5 @@
-import type { RecordRow } from './api'
-import { GuideShell } from './ui'
+import type { RecordRow } from '../../lib/api'
+import { GuideShell } from '../../components/ui'
 
 type Find = (table: string, code: string) => RecordRow | undefined
 

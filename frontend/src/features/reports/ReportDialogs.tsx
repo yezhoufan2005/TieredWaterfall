@@ -4,10 +4,10 @@ import { Download } from 'lucide-react'
 import {
   listReportTemplates, listTasks, reportExportUrl,
   type Report, type ReportMetadata, type ReportTemplate, type TaskSummary,
-} from '../api'
-import { dialogGuard, DialogActions } from '../dialog'
-import { samples } from '../samples'
-import { FieldLabel, HelpTip, Required } from '../ui'
+} from '../../lib/api'
+import { dialogGuard, DialogActions } from '../../components/dialog'
+import { samples } from '../../lib/samples'
+import { FieldLabel, HelpTip, Required } from '../../components/ui'
 import { emptyMeta, MetadataForm } from './shared'
 
 // 合成样例报告：与字段任务“使用样例”对齐，预填 12 条合成字段与演示元数据

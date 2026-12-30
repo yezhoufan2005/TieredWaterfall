@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getFeatures, type Features } from '../api'
+import { getFeatures, type Features } from '../lib/api'
 
 // 与后端默认值一致，后端不可用时界面仍能按默认开关渲染
 const defaults: Features = {

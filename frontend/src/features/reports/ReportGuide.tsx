@@ -1,6 +1,6 @@
 import { Button } from 'antd'
-import type { Report, RuleDiffState } from '../api'
-import { GuideShell } from '../ui'
+import type { Report, RuleDiffState } from '../../lib/api'
+import { GuideShell } from '../../components/ui'
 import type { ReportDialog } from './shared'
 
 export type ReportGuideStep = {

@@ -4,10 +4,11 @@ import { CheckCheck, Send } from 'lucide-react'
 import {
   getReportModel, reportModelCalls, reportModelOutbound, runReportModel,
   type Report, type ReportCallRecord, type ReportModelState,
-} from '../api'
-import { dialogGuard } from '../dialog'
-import { Loading, Required } from '../ui'
-import { count, Elapsed, stamp } from './shared'
+} from '../../lib/api'
+import { dialogGuard } from '../../components/dialog'
+import { Loading, Required } from '../../components/ui'
+import { count, dateTimeSecond as stamp } from '../../lib/format'
+import { Elapsed } from '../../components/ui'
 
 export function ReportAssistDialog({ report, busy, close, adopt }: {
   report: Report

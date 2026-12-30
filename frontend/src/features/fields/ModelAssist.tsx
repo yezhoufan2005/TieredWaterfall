@@ -4,13 +4,12 @@ import { Bot, CheckCheck, RefreshCw, Send, Square } from 'lucide-react'
 import {
   callRecords, fresh, getModel, outbound, taskUsage,
   type CallRecord, type ModelStatus, type RecordRow, type RunState, type Suggestion, type Task,
-} from './api'
-import { Elapsed } from './reports/shared'
-import { dialogGuard, DialogActions } from './dialog'
-import { Loading, Required } from './ui'
+} from '../../lib/api'
+import { count as number, dateTimeSecond as time } from '../../lib/format'
+import { Elapsed } from '../../components/ui'
+import { dialogGuard, DialogActions } from '../../components/dialog'
+import { Loading, Required } from '../../components/ui'
 
-const number = new Intl.NumberFormat('zh-CN')
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'medium' })
 
 // 审查通过的有效建议，可批量采纳
 export const passed = (task: Task) => task.rows.filter(row => {
