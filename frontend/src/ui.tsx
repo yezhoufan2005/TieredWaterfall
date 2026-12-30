@@ -62,17 +62,18 @@ export function EmptyState({ icon, title, action }: { icon: ReactNode; title: st
 }
 
 // 演示引导条：字段级和报告级引导共用，只负责步骤、进度与翻页按钮
-export function GuideShell({ step, total, title, action, go, reset, exit, children }: {
+export function GuideShell({ step, total, title, action, label = '演示引导', go, reset, exit, children }: {
   step: number
   total: number
   title: string
   action?: ReactNode
+  label?: string
   go: (delta: number) => void
   reset: () => void
   exit: () => void
   children: ReactNode
 }) {
-  return <section className="guide" aria-label="演示引导" aria-live="polite">
+  return <section className="guide" aria-label={label} aria-live="polite">
     <div className="guide-head">
       <span className="guide-badge">演示引导 · 合成样例</span>
       <small>{step + 1} / {total}</small>

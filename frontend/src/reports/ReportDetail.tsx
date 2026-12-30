@@ -13,7 +13,7 @@ export function ReportDetail({ report, ruleDiff, context }: {
   context: () => void
 }) {
   const conclusion = report.conclusion
-  return <div aria-label="报告详情" className="report-detail">
+  return <aside aria-label="报告详情" className="report-detail">
     <div className="detail-bar"><h2>报告详情</h2><small>#{report.id} · v{report.version}</small>
       <Button size="small" icon={<SlidersHorizontal size={14}/>} onClick={context}>调整上下文</Button></div>
     <div className="detail-body">
@@ -102,7 +102,7 @@ export function ReportDetail({ report, ruleDiff, context }: {
           </div>)}
       </section>
     </div>
-  </div>
+  </aside>
 }
 
 // 报告原文面板（右栏）：上传原文或清单、后台解析任务状态与解析出的章节和表格

@@ -181,7 +181,7 @@ export function ApproveDialog({ row, busy, close, save }: Closable & {
 const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'short', timeStyle: 'short' })
 
 // 项目扩展库的当前状态，与本任务快照分开显示：停用只影响之后新建的任务
-function ProjectRules({ catalog }: { catalog: Task['catalog'] }) {
+function ProjectRules({ catalog, all }: { catalog: Task['catalog']; all?: boolean }) {
   const demo = baseVersion(catalog) === 'demo-v1'
   const [rules, setRules] = useState<ProjectRule[]>()
   const [error, setError] = useState('')
@@ -189,7 +189,10 @@ function ProjectRules({ catalog }: { catalog: Task['catalog'] }) {
   const [by, setBy] = useState('')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { listRules(demo).then(setRules).catch(e => setError(e.message)) }, [demo])
+  useEffect(() => {
+    const request = all ? Promise.all([listRules(false), listRules(true)]).then(([real, demoRules]) => [...real, ...demoRules]) : listRules(demo)
+    request.then(setRules).catch(e => setError(e.message))
+  }, [all, demo])
   // 快照中的候选来源写有规则编号，与后端 ProjectRule.candidate 一致
   const inTask = new Set(Object.values(catalog.projectRules ?? {}).map(c => c.source.match(/^项目扩展规则 #(\d+) /)?.[1]))
 
@@ -208,14 +211,14 @@ function ProjectRules({ catalog }: { catalog: Task['catalog'] }) {
   }
 
   return <>
-    <p className="notice">项目规则由人工从已复核字段批准，优先于规则库，只对之后新建的{demo ? '演示' : '真实'}任务生效。停用后新任务不再使用，已建任务保持原快照</p>
+    <p className="notice">项目规则由人工从已复核字段批准，优先于规则库，只对之后新建的{all ? '对应目录' : demo ? '演示' : '真实'}任务生效。停用后新任务不再使用，已建任务保持原快照</p>
     {error && <p className="error" role="alert">{error}</p>}
     <div className="preview">
       <table aria-label="项目规则"><thead><tr><th>术语与规则</th><th>适用范围与依据</th><th>批准与状态</th><th></th></tr></thead>
         <tbody>{rules?.map(rule => {
           const active = !rule.disabledAt
           return <tr key={rule.id}>
-            <td><b>#{rule.id} {rule.term}</b><br/>{rule.path} · {rule.grade} 级</td>
+            <td><b>#{rule.id} {rule.term}</b>{all && <small className="muted"> · {rule.demo ? '演示' : '真实'}</small>}<br/>{rule.path} · {rule.grade} 级</td>
             <td>{rule.scope}<br/><small>{rule.reason}</small><br/><small className="muted">{rule.origin}</small></td>
             <td>{rule.approver} · {time.format(new Date(rule.approvedAt))}<br/>
               <small>{active ? '生效中' : `已停用 · ${rule.disabledBy} · ${time.format(new Date(rule.disabledAt!))} · ${rule.disabledReason}`}</small>
@@ -241,7 +244,7 @@ function ProjectRules({ catalog }: { catalog: Task['catalog'] }) {
   </>
 }
 
-export function RuleCatalog({ catalog, hideVersion }: {catalog: Task['catalog']; hideVersion?: boolean}) {
+export function RuleCatalog({ catalog, hideVersion, global }: {catalog: Task['catalog']; hideVersion?: boolean; global?: boolean}) {
   const [view, setView] = useState('规则候选')
   const [query, setQuery] = useState('')
   const [page, setPage] = useState(1)
@@ -283,7 +286,7 @@ export function RuleCatalog({ catalog, hideVersion }: {catalog: Task['catalog'];
       {!project && <SearchInput label="检索目录" placeholder={fields ? '表名、字段或定义' : references ? '路径、要素、级别或条件' : '术语、分类或来源'}
         value={query} onChange={value => { setQuery(value); setPage(1) }}/>}
     </div>
-    {project ? <ProjectRules catalog={catalog}/> : <>
+    {project ? <ProjectRules catalog={catalog} all={global}/> : <>
     {references && <p className="notice">附录 A 为最低参考，不是字段最终定级。附录 B 要素和重要性条件供核验，不凭名称自动认定</p>}
     <div className="preview split-table" key={`${view}-${page}-${query}`}>
       <div className="table-head">

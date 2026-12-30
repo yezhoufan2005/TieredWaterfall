@@ -17,7 +17,7 @@ export const reportGuideSteps: ReportGuideStep[] = [
       const c = report.conclusion
       return `当前结论：${c.path || '未形成分类路径'} · ${c.grade ?? '–'} 级（${c.gradeLevel || '待复核'}），`
         + `基线来自关联字段任务 #${report.taskId} 的最高级别 ${c.baselineGrade ?? '–'} 级。`
-        + '报告不重复判定字段，字段复核或上下文变化后，报告结论实时重新推导'
+        + '报告不重复判定字段，字段复核或上下文变化后，报告结论重新推导'
     },
   },
   {
@@ -50,7 +50,7 @@ export const reportGuideSteps: ReportGuideStep[] = [
       const changed = ruleDiff.diff.changed || ruleDiff.preview.changedGrade || ruleDiff.preview.changedStatus
       return `冻结规则版本 ${ruleDiff.diff.frozenVersion}，当前生效版本 ${ruleDiff.diff.currentVersion}；`
         + (changed ? `新增 ${(ruleDiff.diff.added ?? []).length} 条、停用或变化 ${(ruleDiff.diff.removed ?? []).length} 条，按当前规则预评估为 ${ruleDiff.preview.grade ?? '–'} 级 · ${ruleDiff.preview.status}（只读）`
-          : '两者一致，已有报告保持创建时的规则快照，当前规则预评估无级别或状态变化')
+          : '两者一致，已有报告保持新建时的规则快照，当前规则预评估无级别或状态变化')
     },
   },
   {
@@ -80,7 +80,7 @@ export function ReportGuide({ report, ruleDiff, step, go, reset, exit, open }: {
   const action = current.action
     ? <Button size="small" onClick={() => open(current.action!.dialog)}>{current.action.label}</Button>
     : undefined
-  return <GuideShell step={step} total={reportGuideSteps.length} title={current.title} action={action} go={go} reset={reset} exit={exit}>
+  return <GuideShell step={step} total={reportGuideSteps.length} title={current.title} action={action} label="报告演示引导" go={go} reset={reset} exit={exit}>
     <p>{current.text(report, ruleDiff)}</p>
   </GuideShell>
 }

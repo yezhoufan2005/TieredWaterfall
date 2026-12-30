@@ -307,6 +307,7 @@ section strong { font-weight: 500; }
 .quick-card b { font-size: 14px; }
 .quick-card small { color: var(--muted); line-height: 1.4; }
 .quick-card > svg:last-child { color: #90a4ad; flex: none; }
+.checklist-close { margin-left: auto; }
 .checklist { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .checklist-item { display: flex; align-items: center; gap: 7px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); font-size: 13px; text-align: left; }
 .checklist-item svg { color: #8ea2ac; flex: none; }
@@ -330,14 +331,6 @@ section strong { font-weight: 500; }
 .table-wrap table.records { min-width: 720px; }
 .status-list { grid-template-columns: 84px 1fr; row-gap: 8px; margin-top: 12px; }
 .model-meta { margin: 12px 0 0; }
-.demo-card { display: grid; gap: 12px; align-content: start; }
-.demo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.demo-card > .ant-btn { justify-self: start; }
-.demo-card > svg { color: var(--brand); }
-.demo-card h2 { font-size: 18px; }
-.demo-card ul { display: grid; gap: 7px; padding: 0; margin: 0; list-style: none; }
-.demo-card li { display: flex; align-items: center; gap: 7px; font-size: 13px; }
-.demo-card li svg { color: var(--brand); }
 .rules-page .preview { max-height: 60dvh; }
 .report-page { min-height: 0; }
 .report-page main { flex: 1; }
@@ -441,17 +434,8 @@ section strong { font-weight: 500; }
 @media (max-width: 720px) {
   .diff-grid, .eval-highlights { grid-template-columns: 1fr; }
   .report-filters .ant-input-affix-wrapper { width: 100%; }
-  .demo-grid { grid-template-columns: 1fr; }
 }
 
-/* 阶段 5：演示脚本与投屏模式 */
-.demo-script { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.demo-script li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink); }
-.demo-script b { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--wash); color: var(--brand); font-size: 12px; flex: none; }
-body.presenting .guide { padding: 16px 22px; }
-body.presenting .guide h2 { font-size: 20px; }
-body.presenting .guide p { font-size: 17px; line-height: 1.75; max-width: none; }
-body.presenting .guide-head small { font-size: 14px; }
 /* 走查修正：模型任务表操作列、规则目录列宽与报告空态 */
 .model-tasks th:last-child { width: 148px; }
 .model-tasks td:last-child { text-align: right; }

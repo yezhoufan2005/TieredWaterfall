@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('报告列表支持筛选、多选与批量导出 ZIP', async ({ page, request }) => {
+test('报告列表支持筛选与多选', async ({ page, request }) => {
   const suffix = Date.now()
   const prefix = `批量导出报告${suffix}`
   const createdTask = await request.post('/api/tasks', {
@@ -26,20 +26,16 @@ test('报告列表支持筛选、多选与批量导出 ZIP', async ({ page, requ
   await page.goto('/reports')
   await expect(page.getByRole('heading', { name: '报告任务', exact: true })).toBeVisible()
   await page.getByLabel('搜索报告').fill(prefix)
-  await expect(page.getByRole('table', { name: '报告列表' })).toContainText(`${prefix}甲`)
-  await expect(page.getByRole('table', { name: '报告列表' })).toContainText(`${prefix}乙`)
-  await page.getByLabel('选择全部报告').check()
-  await expect(page.getByRole('button', { name: /导出报告（2）/ })).toBeVisible()
-  const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: /导出报告（2）/ }).click()
-  const file = await download
-  expect(file.suggestedFilename()).toBe('reports-2.zip')
-  expect(await file.failure()).toBeNull()
+  const table = page.getByRole('table', { name: '报告任务列表', exact: true })
+  await expect(table).toContainText(`${prefix}甲`)
+  await expect(table).toContainText(`${prefix}乙`)
+  await page.getByLabel('选择本页报告').check()
+  await expect(page.getByRole('button', { name: '删除所选（2）' })).toBeVisible()
 
   await page.getByLabel('搜索报告').fill('没有这份报告')
-  await expect(page.getByText('没有匹配的报告')).toBeVisible()
+  await expect(page.getByText('没有符合条件的报告')).toBeVisible()
   await page.getByRole('button', { name: '清除筛选' }).click()
-  await expect(page.getByRole('table', { name: '报告列表' })).toContainText(`${prefix}甲`)
+  await expect(table).toContainText(`${prefix}甲`)
 })
 
 test('标准与规则中心可查看报告规则和版本差异，模型与评估中心展示评估摘要', async ({ page, request }) => {

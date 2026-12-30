@@ -104,7 +104,7 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
     }
   }
 
-  return <Modal centered open title="模型辅助" width={760} onCancel={close} footer={null} {...dialogGuard(guardDirty)}>
+  return <Modal centered open title="报告模型辅助" width={760} onCancel={close} footer={null} {...dialogGuard(guardDirty)}>
     {context}
     {!model && <Loading/>}
     {model && !model.configured && <p className="notice">未配置模型服务。在仓库根目录 .env 中设置 TW_MODEL_BASE_URL、TW_MODEL_API_KEY、TW_MODEL_NAME 后重启后端；已存建议和调用记录仍可回看</p>}

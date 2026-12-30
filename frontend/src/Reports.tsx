@@ -179,7 +179,7 @@ export function Reports() {
           : { name, taskId: selectedTask, metadata: meta, templateId, demo: false, tendencies: false }
         createReport(body)
           .then(created => { setDialog(undefined); navigate(`/reports/${created.id}${sample ? '?guide=0' : ''}`) })
-          .catch(e => toast.error(e instanceof Error ? e.message : '创建报告失败'))
+          .catch(e => toast.error(e instanceof Error ? e.message : '新建报告任务失败'))
           .finally(() => setBusy(false))
       }}/>}
   </AppShell>

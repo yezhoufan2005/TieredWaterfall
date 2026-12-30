@@ -8,7 +8,6 @@ export type Route =
   | { page: 'report'; id: number }
   | { page: 'rules'; tab?: string }
   | { page: 'model'; tab?: string }
-  | { page: 'demo' }
 
 export type Resolved = { route: Route; redirect?: string }
 
@@ -75,7 +74,7 @@ export function parseRoute(pathname: string, search: string): Resolved {
     if (['service', 'evaluation'].includes(tab)) return { route: { page: 'model', tab } }
     return { route: { page: 'model', tab: 'service' }, redirect: '/model/service' }
   }
-  if (parts.length === 1 && parts[0] === 'demo') return { route: { page: 'demo' } }
+  if (parts.length === 1 && parts[0] === 'demo') return { route: { page: 'home' }, redirect: '/' }
   return { route: { page: 'home' }, redirect: '/' }
 }
 

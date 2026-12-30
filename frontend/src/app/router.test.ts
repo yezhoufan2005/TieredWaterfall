@@ -13,7 +13,7 @@ describe('parseRoute', () => {
     expect(parseRoute('/model', '')).toEqual({ route: { page: 'model', tab: 'service' }, redirect: '/model/service' })
     expect(parseRoute('/model/evaluation', '')).toEqual({ route: { page: 'model', tab: 'evaluation' } })
     expect(parseRoute('/history', '')).toEqual({ route: { page: 'fields' }, redirect: '/fields' })
-    expect(parseRoute('/demo', '')).toEqual({ route: { page: 'demo' } })
+    expect(parseRoute('/demo', '')).toEqual({ route: { page: 'home' }, redirect: '/' })
   })
 
   it('redirects legacy field links and keeps workbench query', () => {

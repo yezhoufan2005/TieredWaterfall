@@ -37,11 +37,12 @@ export function FieldsPage() {
   useRefresh(reload)
   useEffect(reload, [])
 
-  async function importFields(fields: Field[], name: string, tendencies: boolean) {
+  async function importFields(fields: Field[], name: string, tendencies: boolean, sample = false) {
     setBusy(true)
     try {
-      const task = await createTask(fields, name, tendencies)
-      navigate(`/fields/${task.id}`)
+      // 样例不传名称，由后端按演示目录创建任务并启用演示引导
+      const task = await createTask(fields, sample ? '' : name, tendencies)
+      navigate(`/fields/${task.id}${sample ? '?guide=0' : ''}`)
     } catch (failure) {
       toast.error(failure instanceof Error ? failure.message : '导入失败')
     } finally {
@@ -167,6 +168,6 @@ export function FieldsPage() {
       if (busy) return
       setImporting(null)
       if (new URLSearchParams(location.search).has('import')) history.replaceState(null, '', '/fields')
-    }} load={(fields, name, tendencies) => { void importFields(fields, name, tendencies) }}/>}
+    }} load={(fields, name, tendencies) => { void importFields(fields, name, tendencies, importing === 'sample') }}/>}
   </AppShell>
 }

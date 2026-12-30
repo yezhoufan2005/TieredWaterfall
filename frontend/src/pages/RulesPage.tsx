@@ -38,7 +38,7 @@ function RuleDiffView() {
   if (error) return <p className="error" role="alert">{error}</p>
   if (!reports) return <Loading text="正在载入报告…"/>
   if (!reports.length) return <EmptyState icon={<FileText size={28}/>} title="还没有报告任务"
-    action={<p className="muted">创建报告后可查看冻结规则快照与当前生效规则的差异</p>}/>
+    action={<p className="muted">新建报告任务后可查看冻结规则快照与当前生效规则的差异</p>}/>
   const same = !!diff && !diff.diff.changed && !diff.preview.changedGrade && !diff.preview.changedStatus
   const added = diff?.diff.added ?? []
   const removed = diff?.diff.removed ?? []
@@ -53,7 +53,7 @@ function RuleDiffView() {
           <Select id="rule-diff-report" value={reportId} onChange={setReportId}
             options={reports.map(item => ({ value: item.id, label: `#${item.id} ${item.name} · ${item.grade ? `${item.grade} 级` : '未定级'} · ${item.status}` }))}/></label>
       </div>
-      <p className="muted">报告创建时会把当时生效的报告级规则冻结为快照，之后规则新增、停用或调整不会改动已有报告。这里对比该快照与当前生效规则的差异，并按当前规则预评估报告结论，只读预览，不改变报告现状</p>
+      <p className="muted">新建报告任务时会把当时生效的报告级规则冻结为快照，之后规则新增、停用或调整不会改动已有报告。这里对比该快照与当前生效规则的差异，并按当前规则预评估报告结论，只读预览，不改变报告现状</p>
     </div>
     {!diff ? <Loading text="正在计算差异…"/> : <>
       <div className="diff-summary">
@@ -110,7 +110,7 @@ export function RulesPage({ tab = 'catalog' }: { tab?: string }) {
             <h2><BookOpen size={18}/>规则目录</h2>
             <small>版本 {catalog.version} · 规则 {ruleCount} 条 · 标准字段 {Object.keys(catalog.fields ?? {}).length} 项</small>
           </div>
-          <RuleCatalog catalog={catalog} hideVersion/>
+          <RuleCatalog catalog={catalog} hideVersion global/>
         </section>)}
       {tab === 'report-rules' && <section className="card rules-page">
         <div className="card-head">

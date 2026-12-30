@@ -148,13 +148,6 @@ function Workbench({ initial }: {initial: Task}) {
     document.getElementById(`row-${selected}`)?.scrollIntoView({block: 'nearest'})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 记录用户已查看字段详情，用于首页首次使用清单
-  useEffect(() => {
-    if (!active) return
-    try { localStorage.setItem('tw.home.viewed', '1') } catch { /* 浏览器禁用存储时忽略 */ }
-  }, [active?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-
   function focusRow(id: number) {
     requestAnimationFrame(() => {
       const row = document.getElementById(`row-${id}`)
@@ -164,6 +157,8 @@ function Workbench({ initial }: {initial: Task}) {
   }
 
   function select(id: number) {
+    // 只有用户主动选择行才记录为已查看字段依据，自动选中首行不算
+    try { localStorage.setItem('tw.home.viewed', '1') } catch { /* 浏览器禁用存储时忽略 */ }
     setSelected(id)
     const at = visible.findIndex(r => r.id === id)
     if (at >= 0) setPage(Math.floor(at / PAGE_SIZE) + 1)

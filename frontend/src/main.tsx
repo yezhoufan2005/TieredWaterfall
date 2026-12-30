@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import { ConfigProvider } from 'antd'
 import zhCN from 'antd/locale/zh_CN'
 import { parseRoute, type Resolved } from './app/router'
-import { DemoPage } from './pages/DemoPage'
 import { FieldWorkbenchPage } from './pages/FieldWorkbench'
 import { FieldsPage } from './pages/FieldsList'
 import { HomePage } from './pages/Home'
@@ -34,7 +33,7 @@ function App() {
   if (route.page === 'report') return <ReportWorkbenchPage key={route.id} reportId={route.id}/>
   if (route.page === 'rules') return <RulesPage key={route.tab} tab={route.tab}/>
   if (route.page === 'model') return <ModelPage tab={route.tab}/>
-  return <DemoPage/>
+  return <HomePage/>
 }
 
 createRoot(document.getElementById('root')!).render(<StrictMode>

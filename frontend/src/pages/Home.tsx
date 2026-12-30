@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Button, message } from 'antd'
-import { ArrowRight, BookOpen, CheckCircle2, Circle, FilePlus2, FileSpreadsheet, FileText, Presentation, Upload } from 'lucide-react'
+import { ArrowRight, BookOpen, CheckCircle2, Circle, FilePlus2, FileSpreadsheet, FileText, Presentation, Upload, X } from 'lucide-react'
 import { AppShell } from '../app/AppShell'
 import { useFeatures } from '../app/features'
 import { useRefresh } from '../app/refresh'
@@ -25,6 +25,7 @@ export function HomePage() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
+  const [dismissed, setDismissed] = useState(() => flag('tw.home.checklist.dismissed'))
   const [toast, context] = message.useMessage()
 
   useRefresh(() => setRefresh(value => value + 1))
@@ -59,13 +60,20 @@ export function HomePage() {
   const pendingFields = (statusCounts['待复核'] ?? 0) + (statusCounts['待确认'] ?? 0)
   const pendingReports = (reports ?? []).filter(item => ['待复核', '待确认'].includes(item.status)).length
   const reviewed = (statusCounts['已复核'] ?? 0) > 0
+  // 复核步骤优先指向仍有待处理字段的任务，查看/导出步骤指向最近任务
+  const pendingTask = (tasks ?? []).find(task => (task.statuses?.['待复核'] ?? 0) + (task.statuses?.['待确认'] ?? 0) > 0) ?? tasks?.[0]
+  const latestTask = tasks?.[0]
   const checklist = [
     { label: '导入样例或字段清单', done: (tasks?.length ?? 0) > 0, action: () => navigate('/fields?import=1') },
-    { label: '查看字段判定依据', done: flag('tw.home.viewed'), action: () => tasks?.[0] && navigate(`/fields/${tasks[0].id}`) },
-    { label: '完成一次人工复核', done: reviewed, action: () => tasks?.[0] && navigate(`/fields/${tasks[0].id}`) },
-    { label: '导出一份结果', done: flag('tw.home.exported'), action: () => tasks?.[0] && navigate(`/fields/${tasks[0].id}`) },
+    { label: '查看字段判定依据', done: flag('tw.home.viewed'), action: () => latestTask && navigate(`/fields/${latestTask.id}`) },
+    { label: '完成一次人工复核', done: reviewed, action: () => pendingTask && navigate(`/fields/${pendingTask.id}`) },
+    { label: '导出一份结果', done: flag('tw.home.exported'), action: () => latestTask && navigate(`/fields/${latestTask.id}`) },
   ]
-  const checklistVisible = !loading && checklist.some(item => !item.done)
+  function dismissChecklist() {
+    setDismissed(true)
+    try { localStorage.setItem('tw.home.checklist.dismissed', '1') } catch { /* 浏览器禁用存储时忽略 */ }
+  }
+  const checklistVisible = !loading && !dismissed && (tasks?.length ?? 0) > 0 && checklist.some(item => !item.done)
   const empty = !loading && !tasks?.length && !reports?.length
 
   return <AppShell route={{ page: 'home' }}>
@@ -80,7 +88,7 @@ export function HomePage() {
       {loading ? <Loading text="正在载入本机任务与报告…"/> : empty ? <section className="empty-hero">
         <Presentation size={34}/>
         <h2>从一份字段清单或合成样例开始</h2>
-        <p>系统会先用标准规则给出可解释的术语、分类路径和级别建议，再交由人工复核确认。所有数据只保存在本机。</p>
+        <p>系统会先用标准规则给出可解释的术语、分类路径和级别建议，再交由人工复核确认。所有数据只保存在本机</p>
         <div className="empty-actions">
           <Button type="primary" icon={<Presentation size={15}/>} loading={busy} onClick={() => void createSample()}>使用样例开始</Button>
           <Button icon={<Upload size={15}/>} onClick={() => navigate('/fields?import=1')}>导入字段</Button>
@@ -122,7 +130,11 @@ export function HomePage() {
         </section>
 
         {checklistVisible && <section className="card checklist-card" aria-label="首次使用清单">
-          <div className="card-head"><h2>首次使用清单</h2><small>完成全部步骤后自动收起</small></div>
+          <div className="card-head">
+            <h2>首次使用清单</h2>
+            <small>完成全部步骤后自动收起</small>
+            <Button type="text" size="small" className="checklist-close" aria-label="关闭首次使用清单" icon={<X size={15}/>} onClick={dismissChecklist}/>
+          </div>
           <div className="checklist">
             {checklist.map((item, index) => <button type="button" key={item.label} className={`checklist-item${item.done ? ' done' : ''}`}
               onClick={item.done ? undefined : item.action} disabled={item.done}>
@@ -155,7 +167,7 @@ export function HomePage() {
                 <small>{report.reportType || '未填写类型'} · {report.grade ? `${report.grade} 级 · ${report.gradeLevel}` : '未定级'} · {report.status}</small>
               </span>
               <span className="recent-time">{report.createdAt ? time.format(new Date(report.createdAt)) : ''}<ArrowRight size={15}/></span>
-            </button>)}</div> : <p className="muted card-empty">还没有报告任务<Button type="link" onClick={() => navigate('/reports?create=1')}>创建报告</Button></p>}
+            </button>)}</div> : <p className="muted card-empty">还没有报告任务<Button type="link" onClick={() => navigate('/reports?create=1')}>新建报告任务</Button></p>}
           </section>
         </div>
         {features.evaluationCenter && evaluation?.available && <EvaluationSummaryCard evaluation={evaluation}/>}
