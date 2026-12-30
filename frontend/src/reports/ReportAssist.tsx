@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { Button, Input, InputNumber, Modal, Segmented, Switch } from 'antd'
+import { Button, Input, Modal, message } from 'antd'
 import { CheckCheck, Send } from 'lucide-react'
 import {
-  adoptReportCandidate, getReportModel, reportModelCalls, reportModelOutbound, runReportModel, saveSettings,
-  type ModelSettings, type Report, type ReportCallRecord, type ReportModelState,
+  adoptReportCandidate, getReportModel, reportModelCalls, reportModelOutbound, runReportModel,
+  type Report, type ReportCallRecord, type ReportModelState,
 } from '../api'
+import { dialogGuard } from '../dialog'
+import { Loading, Required } from '../ui'
 import { count, Elapsed, stamp } from './shared'
 
 export function ReportAssistDialog({ report, busy, close, adopt }: {
@@ -14,14 +16,12 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
   adopt: (candidateIndex: number, reason: string) => Promise<void>
 }) {
   const [model, setModel] = useState<ReportModelState>()
-  const [settings, setSettings] = useState<ModelSettings>()
-  const [error, setError] = useState('')
+  const [toast, context] = message.useMessage()
   const [running, setRunning] = useState(false)
   const [startedAt, setStartedAt] = useState<string>()
-  const [saving, setSaving] = useState(false)
   const [sent, setSent] = useState<Record<string, string> | string>()
   const [sentOpen, setSentOpen] = useState(false)
-  const [calls, setCalls] = useState<ReportCallRecord[] | string>()
+  const [calls, setCalls] = useState<ReportCallRecord[]>()
   const [callsOpen, setCallsOpen] = useState(false)
   const [adoptIndex, setAdoptIndex] = useState<number>()
   const [reason, setReason] = useState('')
@@ -32,12 +32,11 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
     getReportModel(report.id).then(next => {
       if (cancelled) return
       setModel(next)
-      setSettings(next.settings)
     }).catch(e => {
-      if (!cancelled) setError(e instanceof Error ? e.message : '模型状态加载失败')
+      if (!cancelled) toast.error(e instanceof Error ? e.message : '模型状态加载失败')
     })
     return () => { cancelled = true }
-  }, [report.id, report.version])
+  }, [report.id, report.version, toast])
 
   // 外发预览依赖当前外发模式和报告版本，展开或版本变化时重新读取
   useEffect(() => {
@@ -58,65 +57,39 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
     reportModelCalls(report.id).then(next => {
       if (!cancelled) setCalls(next)
     }).catch(e => {
-      if (!cancelled) setCalls(e instanceof Error ? e.message : '调用记录加载失败')
+      if (cancelled) return
+      toast.error(e instanceof Error ? e.message : '调用记录加载失败')
+      setCalls([])
     })
     return () => { cancelled = true }
-  }, [report.id, report.version, callsOpen])
-
-  async function loadSent() {
-    try {
-      setSent(await reportModelOutbound(report.id))
-    } catch (e) {
-      setSent(e instanceof Error ? e.message : '外发预览加载失败')
-    }
-  }
+  }, [report.id, report.version, callsOpen, toast])
 
   async function loadCalls() {
     try {
       setCalls(await reportModelCalls(report.id))
     } catch (e) {
-      setCalls(e instanceof Error ? e.message : '调用记录加载失败')
+      toast.error(e instanceof Error ? e.message : '调用记录加载失败')
     }
   }
 
   const suggestion = model?.suggestion
   const valid = !!model?.valid && !!suggestion && !suggestion.error
-  const dirty = !!settings && !!model && JSON.stringify(settings) !== JSON.stringify(model.settings)
+  const guardDirty = adoptIndex !== undefined || !!reason
   const blocked = model?.budgetLeft !== null && model?.budgetLeft !== undefined && model.budgetLeft <= 0
 
   async function generate() {
     setRunning(true)
     setStartedAt(new Date().toISOString())
-    setError('')
     setAdoptIndex(undefined)
     try {
       const next = await runReportModel(report.id)
       setModel(next)
-      setSettings(next.settings)
       if (callsOpen) void loadCalls()
       else setCalls(undefined)
     } catch (e) {
-      setError(e instanceof Error ? e.message : '模型调用失败')
+      toast.warning(e instanceof Error ? e.message : '模型调用失败')
     } finally {
       setRunning(false)
-    }
-  }
-
-  async function save() {
-    if (!settings) return
-    setSaving(true)
-    setError('')
-    try {
-      const saved = await saveSettings(settings)
-      setSettings(saved)
-      const next = await getReportModel(report.id)
-      setModel(next)
-      if (sentOpen) void loadSent()
-      else setSent(undefined)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : '保存失败')
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -131,11 +104,14 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
     }
   }
 
-  return <Modal open title="报告模型辅助" width={760} onCancel={close} footer={null}>
-    {error && <p className="error" role="alert">{error}</p>}
-    {!model && !error && <p className="muted">正在载入…</p>}
+  return <Modal centered open title="报告模型辅助" width={760} onCancel={close} footer={null} {...dialogGuard(guardDirty)}>
+    {context}
+    {!model && <Loading/>}
     {model && !model.configured && <p className="notice">未配置模型服务。在仓库根目录 .env 中设置 TW_MODEL_BASE_URL、TW_MODEL_API_KEY、TW_MODEL_NAME 后重启后端；已存建议和调用记录仍可回看</p>}
-    {model?.configured && <p className="muted">{model.model} · {model.host} · 提示版本 {model.promptVersion} · 今日已用 {count.format(model.usedToday)} token · 本报告已用 {count.format(model.reportUsed)} token{model.budgetLeft !== null && model.budgetLeft !== undefined && ` · 剩余预算 ${count.format(Math.max(model.budgetLeft, 0))} token`}</p>}
+    {model?.configured && <dl className="status-list model-meta">
+      <dt>当前模型</dt><dd>{model.model}</dd>
+      <dt>今日已用</dt><dd>{count.format(model.usedToday)} token · 本报告已用 {count.format(model.reportUsed)} token{model.budgetLeft !== null && model.budgetLeft !== undefined && ` · 剩余预算 ${count.format(Math.max(model.budgetLeft, 0))} token`}</dd>
+    </dl>}
 
     <h3 className="model-heading">生成候选</h3>
     <div className="import-actions">
@@ -160,7 +136,7 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
           {valid && adoptIndex !== index && <Button size="small" icon={<CheckCheck size={14}/>} disabled={busy}
             onClick={() => { setAdoptIndex(index); setReason('') }}>采纳此候选</Button>}
           {valid && adoptIndex === index && <div className="adopt-panel">
-            <label htmlFor="report-adopt-reason">采纳理由</label>
+            <label htmlFor="report-adopt-reason"><span className="label-text">采纳理由<Required/></span></label>
             <Input.TextArea id="report-adopt-reason" rows={2} maxLength={500} value={reason}
               onChange={e => setReason(e.target.value)} placeholder="例如：已核对报告原文第 2 节"/>
             <div className="report-actions">
@@ -172,42 +148,9 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
         </div>)}
       </>)}
 
-    <h3 className="model-heading">外发与预算</h3>
-    {settings && model && <div className="settings">
-      <span>外发模式</span>
-      <div>
-        <Segmented options={['宽松', '严格']} value={settings.disclosure}
-          onChange={value => setSettings({...settings, disclosure: value as ModelSettings['disclosure']})}/>
-        {settings.disclosure === '宽松'
-          ? <p className="muted">发送报告元数据、章节和表格摘录及字段任务简要信息</p>
-          : <ul className="rules">{(model.strictRules ?? []).map(rule => <li key={rule}>{rule}</li>)}</ul>}
-      </div>
-      <label htmlFor="report-budget">调用预算</label>
-      <div><Switch id="report-budget" checked={settings.budgetEnabled} onChange={budgetEnabled => setSettings({...settings, budgetEnabled})}/>
-        <span className="muted"> {settings.budgetEnabled ? '超出任一预算时停止发起新调用' : '不限预算'}</span></div>
-      <label htmlFor="report-daily">单日预算</label>
-      <InputNumber id="report-daily" min={1000} step={100000} disabled={!settings.budgetEnabled} value={settings.dailyTokens}
-        formatter={v => count.format(Number(v))} parser={v => Number(v?.replace(/\D/g, ''))} suffix="token"
-        onChange={v => v && setSettings({...settings, dailyTokens: v})}/>
-      <label htmlFor="report-task-budget">单报告预算</label>
-      <InputNumber id="report-task-budget" min={1000} step={50000} disabled={!settings.budgetEnabled} value={settings.taskTokens}
-        formatter={v => count.format(Number(v))} parser={v => Number(v?.replace(/\D/g, ''))} suffix="token"
-        onChange={v => v && setSettings({...settings, taskTokens: v})}/>
-    </div>}
-    <div className="import-actions">
-      <Button disabled={!dirty} loading={saving} onClick={() => void save()}>保存设置</Button>
-    </div>
-
-    <details className="evidence" onToggle={e => setSentOpen((e.target as HTMLDetailsElement).open)}>
-      <summary>按当前外发模式将发送的报告证据</summary>
-      {typeof sent === 'string' ? <p className="notice">{sent}</p> : sent
-        ? Object.entries(sent).map(([key, text]) => <p key={key}><b>[{key}]</b> {text}</p>)
-        : <p className="muted">正在载入…</p>}
-    </details>
-
     <details className="evidence" onToggle={e => setCallsOpen((e.target as HTMLDetailsElement).open)}>
       <summary>回看已存报告调用记录</summary>
-      {typeof calls === 'string' ? <p className="notice">{calls}</p> : !calls ? <p className="muted">正在载入…</p>
+      {!calls ? <Loading/>
         : !calls.length ? <p className="muted">没有该报告的模型调用记录</p>
         : calls.map((call, i) => <div key={i} className="entry">
           <strong>{stamp.format(new Date(call.createdAt))}</strong>
@@ -215,6 +158,13 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
           <details><summary>发送内容</summary><pre className="call">{call.user}</pre></details>
           <details><summary>模型返回</summary><pre className="call">{call.reply}</pre></details>
         </div>)}
+    </details>
+
+    <details className="evidence" onToggle={e => setSentOpen((e.target as HTMLDetailsElement).open)}>
+      <summary>当前外发模式将发送的报告证据</summary>
+      {typeof sent === 'string' ? <p className="muted">{sent}</p> : sent
+        ? Object.entries(sent).map(([key, text]) => <p key={key}><b>[{key}]</b> {text}</p>)
+        : <Loading/>}
     </details>
   </Modal>
 }

@@ -1,8 +1,7 @@
 import { Button } from 'antd'
-import { ChevronLeft, ChevronRight, Monitor, RotateCcw, X } from 'lucide-react'
 import type { Report, RuleDiffState } from '../api'
+import { GuideShell } from '../ui'
 import type { ReportDialog } from './shared'
-import { usePresentation } from '../presentation'
 
 export type ReportGuideStep = {
   title: string
@@ -18,7 +17,7 @@ export const reportGuideSteps: ReportGuideStep[] = [
       const c = report.conclusion
       return `当前结论：${c.path || '未形成分类路径'} · ${c.grade ?? '–'} 级（${c.gradeLevel || '待复核'}），`
         + `基线来自关联字段任务 #${report.taskId} 的最高级别 ${c.baselineGrade ?? '–'} 级。`
-        + '报告不重复判定字段，字段复核或上下文变化后报告结论实时重新推导'
+        + '报告不重复判定字段，字段复核或上下文变化后，报告结论重新推导'
     },
   },
   {
@@ -51,20 +50,20 @@ export const reportGuideSteps: ReportGuideStep[] = [
       const changed = ruleDiff.diff.changed || ruleDiff.preview.changedGrade || ruleDiff.preview.changedStatus
       return `冻结规则版本 ${ruleDiff.diff.frozenVersion}，当前生效版本 ${ruleDiff.diff.currentVersion}；`
         + (changed ? `新增 ${(ruleDiff.diff.added ?? []).length} 条、停用或变化 ${(ruleDiff.diff.removed ?? []).length} 条，按当前规则预评估为 ${ruleDiff.preview.grade ?? '–'} 级 · ${ruleDiff.preview.status}（只读）`
-          : '两者一致，已有报告保持创建时的规则快照，当前规则预评估无级别或状态变化')
+          : '两者一致，已有报告保持新建时的规则快照，当前规则预评估无级别或状态变化')
     },
   },
   {
     title: '模型候选辅助与人工采纳边界',
     action: { label: '模型辅助', dialog: 'assist' },
     text: report => '模型只从已解析章节、表格提出上下文与定级要素候选并附证据编号，由程序校验后展示；'
-      + `采纳须逐条填写理由，采纳后才写入报告元数据并重新推导。未配置或断网时可展开“回看已存报告调用记录”。当前版本 v${report.version}`,
+      + `采纳须逐条填写理由，采纳后才写入报告元数据并重新推导。未配置或断网时，可展开“回看已存报告调用记录”。当前版本 v${report.version}`,
   },
   {
     title: '人工复核与导出闭环',
     action: { label: '人工复核', dialog: 'review' },
-    text: report => `当前状态「${report.conclusion.status}」。完成报告级人工复核后，导出包含“报告结论”和“字段依据”两个工作表；`
-      + '报告级复核与字段任务复核相互独立，历史记录保留复核人、时间与依据',
+    text: report => `当前状态「${report.conclusion.status}」。完成报告级人工复核后，导出包含“报告结论”和“字段依据”的两个工作表；`
+      + '报告级复核与字段级复核相互独立，历史记录保留复核人、时间与依据',
   },
 ]
 
@@ -77,24 +76,11 @@ export function ReportGuide({ report, ruleDiff, step, go, reset, exit, open }: {
   exit: () => void
   open: (dialog: ReportDialog) => void
 }) {
-  const { on, toggle } = usePresentation()
   const current = reportGuideSteps[step]
-  return <section className="guide" aria-label="报告演示引导" aria-live="polite">
-    <div className="guide-head">
-      <span className="guide-badge">报告演示 · 合成样例</span>
-      <small>{step + 1} / {reportGuideSteps.length}</small>
-      <h2>{current.title}</h2>
-      <div className="guide-actions">
-        {current.action && <Button size="small" onClick={() => open(current.action!.dialog)}>{current.action.label}</Button>}
-        <Button size="small" icon={<ChevronLeft size={15}/>} disabled={!step} onClick={() => go(-1)}>上一步</Button>
-        {step < reportGuideSteps.length - 1
-          ? <Button size="small" type="primary" onClick={() => go(1)}>下一步<ChevronRight size={15}/></Button>
-          : <Button size="small" type="primary" onClick={exit}>完成</Button>}
-        <Button type="text" size="small" icon={<RotateCcw size={14}/>} onClick={reset}>回到第一步</Button>
-        <Button type="text" size="small" icon={<Monitor size={14}/>} aria-pressed={on} onClick={toggle}>投屏</Button>
-        <Button type="text" size="small" aria-label="结束演示" icon={<X size={15}/>} onClick={exit}/>
-      </div>
-    </div>
+  const action = current.action
+    ? <Button size="small" onClick={() => open(current.action!.dialog)}>{current.action.label}</Button>
+    : undefined
+  return <GuideShell step={step} total={reportGuideSteps.length} title={current.title} action={action} label="报告演示引导" go={go} reset={reset} exit={exit}>
     <p>{current.text(report, ruleDiff)}</p>
-  </section>
+  </GuideShell>
 }

@@ -8,10 +8,12 @@ describe('parseRoute', () => {
     expect(parseRoute('/fields/12', '')).toEqual({ route: { page: 'field', id: 12 } })
     expect(parseRoute('/reports', '')).toEqual({ route: { page: 'reports' } })
     expect(parseRoute('/reports/4', '')).toEqual({ route: { page: 'report', id: 4 } })
-    expect(parseRoute('/rules', '')).toEqual({ route: { page: 'rules' } })
-    expect(parseRoute('/model', '')).toEqual({ route: { page: 'model' } })
-    expect(parseRoute('/history', '')).toEqual({ route: { page: 'history' } })
-    expect(parseRoute('/demo', '')).toEqual({ route: { page: 'demo' } })
+    expect(parseRoute('/rules', '')).toEqual({ route: { page: 'rules', tab: 'catalog' }, redirect: '/rules/catalog' })
+    expect(parseRoute('/rules/diff', '')).toEqual({ route: { page: 'rules', tab: 'diff' } })
+    expect(parseRoute('/model', '')).toEqual({ route: { page: 'model', tab: 'service' }, redirect: '/model/service' })
+    expect(parseRoute('/model/evaluation', '')).toEqual({ route: { page: 'model', tab: 'evaluation' } })
+    expect(parseRoute('/history', '')).toEqual({ route: { page: 'fields' }, redirect: '/fields' })
+    expect(parseRoute('/demo', '')).toEqual({ route: { page: 'home' }, redirect: '/' })
   })
 
   it('redirects legacy field links and keeps workbench query', () => {

@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { Button, Input, Modal, Select } from 'antd'
+import { ListChecks, ShieldCheck } from 'lucide-react'
 import {
   createReportRule, disableReportRule, listReportRules, previewReportRule,
   type ReportRule, type RuleImpact,
 } from '../api'
-import { ruleEffects, ruleFactors } from './shared'
+import { HelpTip, Required } from '../ui'
+import { ruleEffects, ruleFactors, stamp } from './shared'
 
 type RuleForm = {
   name: string
@@ -70,8 +72,7 @@ export function ReportRulesPanel() {
   }
 
   const valid = form.name.trim() && form.match.trim() && form.reason.trim() && form.approver.trim()
-  return <>
-    <p className="muted">规则在创建报告时冻结到快照，停用不影响已建报告，只影响之后新建报告；报告级规则只能提级、转复核或说明，不直接降级</p>
+  return <div className="rules-panel">
     {error && <div className="notice" role="alert">{error}</div>}
     <section>
       <h4>规则列表</h4>
@@ -79,7 +80,7 @@ export function ReportRulesPanel() {
       {rules.map(rule => <div className="entry" key={rule.id}>
         <strong>#{rule.id} {rule.name} · {rule.factor}：{rule.match} · {rule.effect}</strong>
         <p>{rule.reason}</p>
-        <small>批准人 {rule.approver} · {rule.approvedAt ? new Date(rule.approvedAt).toLocaleString() : ''}
+        <small>批准人 {rule.approver} · {rule.approvedAt ? stamp.format(new Date(rule.approvedAt)) : ''}
           {rule.standard && ` · ${rule.standard}`}{rule.origin && ` · ${rule.origin}`}
           {rule.disabledAt ? ` · 已停用（${rule.disabledBy}：${rule.disabledReason}）` : ''}</small>
         {!rule.disabledAt && <Button size="small" onClick={() => setStopping({rule, by: '', reason: ''})}>停用</Button>}
@@ -87,9 +88,11 @@ export function ReportRulesPanel() {
     </section>
     {stopping && <div className="entry">
       <strong>停用规则 #{stopping.rule.id}</strong>
-      <div className="report-form-grid">
-        <label>停用人<Input value={stopping.by} onChange={e => setStopping({...stopping, by: e.target.value})}/></label>
-        <label>停用依据<Input value={stopping.reason} onChange={e => setStopping({...stopping, reason: e.target.value})}/></label>
+      <div className="report-form">
+        <div className="report-form-grid">
+          <label><span className="label-text">停用人<Required/></span><Input value={stopping.by} onChange={e => setStopping({...stopping, by: e.target.value})}/></label>
+          <label><span className="label-text">停用依据<Required/></span><Input value={stopping.reason} onChange={e => setStopping({...stopping, reason: e.target.value})}/></label>
+        </div>
       </div>
       <div className="report-actions">
         <Button size="small" danger disabled={busy || !stopping.by.trim() || !stopping.reason.trim()}
@@ -101,22 +104,24 @@ export function ReportRulesPanel() {
       </div>
     </div>}
     <div className="context-head"><strong>批准新规则</strong></div>
-    <div className="report-form-grid">
-      <label>规则名称<Input value={form.name} onChange={e => changeForm({name: e.target.value})}/></label>
-      <label>命中要素<Select value={form.factor} onChange={next => changeForm({factor: next})}
-        options={ruleFactors.map(name => ({value: name, label: name}))}/></label>
-      <label>命中文本<Input value={form.match} onChange={e => changeForm({match: e.target.value})}/></label>
-      <label>效果<Select value={form.effect} onChange={next => changeForm({effect: next})}
-        options={ruleEffects.map(name => ({value: name, label: name}))}/></label>
-      <label>审批人<Input value={form.approver} onChange={e => changeForm({approver: e.target.value})}/></label>
-      <label>标准依据<Input value={form.standard} onChange={e => changeForm({standard: e.target.value})}
-        placeholder="SL/T 864—2026 第 6.4 节"/></label>
+    <div className="report-form">
+      <div className="report-form-grid">
+        <label><span className="label-text">规则名称<Required/></span><Input value={form.name} onChange={e => changeForm({name: e.target.value})}/></label>
+        <label><span className="label-text">命中要素<HelpTip label="命中要素" text="上下文或场景画像中用于匹配规则的要素类别"/></span><Select value={form.factor} onChange={next => changeForm({factor: next})}
+          options={ruleFactors.map(name => ({value: name, label: name}))}/></label>
+        <label><span className="label-text">命中文本<Required/><HelpTip label="命中文本" text="要素取值中包含的文字即命中该规则，如“多个业务部门”"/></span><Input value={form.match} onChange={e => changeForm({match: e.target.value})}/></label>
+        <label><span className="label-text">效果<HelpTip label="效果" text="命中后对报告结论的处理：提级、转人工复核或仅作说明"/></span><Select value={form.effect} onChange={next => changeForm({effect: next})}
+          options={ruleEffects.map(name => ({value: name, label: name}))}/></label>
+        <label><span className="label-text">审批人<Required/></span><Input value={form.approver} onChange={e => changeForm({approver: e.target.value})}/></label>
+        <label><span className="label-text">标准依据<HelpTip label="标准依据" text="规则对应的标准条款或附录出处，便于追溯"/></span><Input value={form.standard} onChange={e => changeForm({standard: e.target.value})}
+          placeholder="SL/T 864—2026 第 6.4 节"/></label>
+      </div>
+      <label><span className="label-text">规则依据<Required/></span><Input.TextArea rows={2} value={form.reason} onChange={e => changeForm({reason: e.target.value})}/></label>
+      <label><span className="label-text">来源 / 批准场景<HelpTip label="来源/批准场景" text="说明该规则的来源文件或批准场景，便于之后核对"/></span><Input value={form.origin} onChange={e => changeForm({origin: e.target.value})}/></label>
     </div>
-    <label>规则依据<Input.TextArea rows={2} value={form.reason} onChange={e => changeForm({reason: e.target.value})}/></label>
-    <label>来源/批准场景<Input value={form.origin} onChange={e => changeForm({origin: e.target.value})}/></label>
     <div className="report-actions">
-      <Button style={{marginTop: 10}} loading={busy} disabled={!valid} onClick={() => void preview()}>影响预评估</Button>
-      <Button type="primary" style={{marginTop: 10}} loading={busy} disabled={!valid}
+      <Button icon={<ListChecks size={15}/>} loading={busy} disabled={!valid} onClick={() => void preview()}>影响预评估</Button>
+      <Button type="primary" icon={<ShieldCheck size={15}/>} loading={busy} disabled={!valid}
         onClick={() => void submit(async () => {
           await createReportRule({...form, name: form.name.trim(), match: form.match.trim(),
             reason: form.reason.trim(), approver: form.approver.trim(), standard: form.standard.trim(),
@@ -136,12 +141,11 @@ export function ReportRulesPanel() {
         与现有生效规则效果冲突：{(impact.conflicts ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}
       </p>}
     </div>}
-  </>
+  </div>
 }
 
 export function RulesDialog({ close }: { close: () => void }) {
-  return <Modal open title="报告级项目规则" width={780} onCancel={close}
-    footer={<Button onClick={close}>关闭</Button>}>
+  return <Modal centered open title="报告级项目规则" width={780} onCancel={close} footer={null}>
     <ReportRulesPanel/>
   </Modal>
 }

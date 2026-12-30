@@ -11,7 +11,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from struct import error as StructError
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from xml.etree.ElementTree import ParseError
 from zipfile import BadZipFile, ZipFile, ZipInfo
 
@@ -47,7 +47,7 @@ from .domain import (
     with_project_rules,
     with_tendencies,
 )
-from .llm import ServiceError, load_config
+from .llm import ModelConfig, ServiceError, load_config
 from .report_assist import (
     PROMPT_VERSION as REPORT_PROMPT_VERSION,
 )
@@ -137,12 +137,24 @@ class ModelStatus(BaseModel):
     configured: bool
     model: str
     host: str
+    # 完整服务地址供页面编辑，不含密钥
+    baseUrl: str = ""
     promptVersion: str
     settings: ModelSettings
     usedToday: int
     # 单日起算时刻，按本机时区的自然日
     dayStart: str
     strictRules: list[str]
+
+
+class ModelConfigRequest(BaseModel):
+    """模型服务配置。保存到本机库并对后续调用生效；密钥不回显，留空表示沿用已保存密钥"""
+
+    model_config = ConfigDict(extra="forbid")
+    baseUrl: Required
+    model: Required
+    apiKey: str = Field(default="", max_length=500)
+    proxy: str = Field(default="", max_length=500)
 
 
 class Features(BaseModel):
@@ -296,7 +308,11 @@ def load_evaluation(folder: Path, limit: int = 5) -> EvaluationState:
                     time=str(data.get("time", "")),
                     benchmark=EvaluationBenchmark(
                         cases=int(benchmark.get("cases", 0)),
-                        metrics=benchmark.get("metrics") or {},
+                        metrics={
+                            key: metric
+                            for key, metric in (benchmark.get("metrics") or {}).items()
+                            if isinstance(metric, dict)
+                        },
                         ablations={
                             name: {
                                 key: metric
@@ -381,7 +397,20 @@ def create_app(
             tendencies_path, app.state.catalog
         )
         app.state.store = Store(database)
-        app.state.runner = Runner(app.state.store, load_config() if model else None)
+        saved = app.state.store.model_config()
+        stored_config = (
+            ModelConfig(
+                base_url=saved["baseUrl"],
+                api_key=saved["apiKey"],
+                model=saved["model"],
+                proxy=saved.get("proxy", ""),
+            )
+            if saved
+            else None
+        )
+        app.state.runner = Runner(
+            app.state.store, stored_config or (load_config() if model else None)
+        )
         vision_engine = vision if vision is not None else (load_vision() if model else None)
         app.state.vision = vision_engine
         app.state.parse_queue = ParseQueue(
@@ -485,6 +514,15 @@ def create_app(
             raise HTTPException(404, "任务不存在")
         return task
 
+    @app.delete("/api/tasks/{task_id}", status_code=204)
+    def delete_task(task_id: int) -> None:
+        try:
+            app.state.store.delete(task_id)
+        except LookupError as exc:
+            raise HTTPException(404, "任务不存在") from exc
+        except Conflict as exc:
+            raise HTTPException(409, str(exc)) from exc
+
     @app.post("/api/reports", status_code=201)
     def create_report(request: ReportRequest) -> Report:
         if request.fields is not None:
@@ -525,6 +563,13 @@ def create_app(
         if report is None:
             raise HTTPException(404, "报告不存在")
         return report
+
+    @app.delete("/api/reports/{report_id}", status_code=204)
+    def delete_report(report_id: int) -> None:
+        try:
+            app.state.store.delete_report(report_id)
+        except LookupError as exc:
+            raise HTTPException(404, "报告不存在") from exc
 
     def report_rule_diff_state(report_id: int) -> RuleDiffState:
         report = get_report(report_id)
@@ -807,19 +852,28 @@ def create_app(
         except LookupError as exc:
             raise HTTPException(404, "报告不存在") from exc
 
-    def report_excel(report_id: int) -> bytes:
+    def report_excel(report_id: int, part: str = "all") -> bytes:
         report = get_report(report_id)
         task = app.state.store.get(report.taskId)
         if task is None:
             raise HTTPException(404, "字段任务不存在")
-        return export_report_excel(report, task.rows, report_rule_diff_state(report_id))
+        return export_report_excel(report, task.rows, report_rule_diff_state(report_id), part=part)
 
     @app.get("/api/reports/{report_id}/export", response_class=Response)
-    def export_report(report_id: int) -> Response:
+    def export_report(
+        report_id: int,
+        part: Literal["all", "conclusion", "fields"] = "all",
+    ) -> Response:
+        """导出报告 XLSX；part 选择完整工作簿、仅报告结论或仅字段依据"""
+        suffix = {
+            "all": f"report-{report_id}.xlsx",
+            "conclusion": f"report-{report_id}-conclusion.xlsx",
+            "fields": f"report-{report_id}-fields.xlsx",
+        }[part]
         return Response(
-            report_excel(report_id),
+            report_excel(report_id, part),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="report-{report_id}.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="{suffix}"'},
         )
 
     @app.post("/api/reports/export", response_class=Response)
@@ -1029,6 +1083,7 @@ def create_app(
             configured=config is not None,
             model=config.model if config else "",
             host=config.host if config else "",
+            baseUrl=config.base_url if config else "",
             promptVersion=PROMPT_VERSION,
             settings=store.model_settings(),
             usedToday=store.usage(since=day),
@@ -1039,6 +1094,33 @@ def create_app(
     @app.put("/api/model/settings")
     def save_settings(settings: ModelSettings) -> ModelSettings:
         return app.state.store.save_settings(settings)
+
+    @app.put("/api/model/config")
+    def save_model_config(request: ModelConfigRequest) -> ModelStatus:
+        """保存模型服务地址、模型名与密钥，立即对后续模型调用生效"""
+        base_url = request.baseUrl.rstrip("/")
+        if not base_url.startswith(("http://", "https://")):
+            raise HTTPException(422, "服务地址需以 http:// 或 https:// 开头")
+        existing = app.state.runner.config
+        api_key = request.apiKey.strip() or (existing.api_key if existing else "")
+        if not api_key:
+            raise HTTPException(422, "请填写 API Key")
+        config = ModelConfig(
+            base_url=base_url,
+            api_key=api_key,
+            model=request.model,
+            proxy=request.proxy.strip(),
+        )
+        app.state.store.save_model_config(
+            {
+                "baseUrl": config.base_url,
+                "apiKey": config.api_key,
+                "model": config.model,
+                "proxy": config.proxy,
+            }
+        )
+        app.state.runner.config = config
+        return model_status()
 
     @app.get("/api/tasks/{task_id}/model")
     def run_status(task_id: int) -> RunState | None:
@@ -1134,12 +1216,23 @@ def create_app(
         return BatchResult(adopted=adopted, skipped=skipped)
 
     @app.get("/api/tasks/{task_id}/export", response_class=Response)
-    def export(task_id: int) -> Response:
+    def export(
+        task_id: int, rows: str | None = Query(default=None, pattern=r"^\d+(,\d+)*$")
+    ) -> Response:
+        """导出字段核对结果 XLSX；rows 为来源序号列表时只导出所选字段"""
         task = get_task(task_id)
+        selected = task.rows
+        suffix = f"review-{task.id}.xlsx"
+        if rows is not None:
+            wanted = {int(value) for value in rows.split(",")}
+            selected = [row for row in task.rows if row.id in wanted]
+            if not selected:
+                raise HTTPException(404, "所选字段不存在")
+            suffix = f"review-{task.id}-selected-{len(selected)}.xlsx"
         return Response(
-            export_excel(task.rows, task.catalog.version),
+            export_excel(selected, task.catalog.version),
             media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            headers={"Content-Disposition": f'attachment; filename="review-{task.id}.xlsx"'},
+            headers={"Content-Disposition": f'attachment; filename="{suffix}"'},
         )
 
     if static := os.getenv("TW_STATIC"):

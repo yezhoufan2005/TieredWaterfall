@@ -1,25 +1,21 @@
 import { useRef } from 'react'
 import { Button } from 'antd'
-import { Bot, CheckCheck, Download, FileText, History, PencilLine, ShieldCheck } from 'lucide-react'
+import { ClipboardList, FileCheck2, FileText, GitCompare, History, ListChecks, ScrollText, ShieldCheck, SlidersHorizontal, Upload, UserCheck } from 'lucide-react'
 import { navigate } from '../app/router'
 import type { Report, RuleDiffState } from '../api'
-import { Elapsed, sceneKeys, type ReportDialog } from './shared'
+import { EmptyState } from '../ui'
+import { Elapsed, sceneKeys, stamp } from './shared'
 
-// 报告详情面板：结论、调整依据、证据链、上下文、文档与解析任务、规则版本差异、模板检查与复核记录
-export function ReportDetail({ report, ruleDiff, busy, uploading, action, upload, retry }: {
+// 报告详情面板（左栏）：结论、调整依据、证据链、上下文、规则版本差异、模板检查与复核记录
+export function ReportDetail({ report, ruleDiff, context }: {
   report: Report
   ruleDiff?: RuleDiffState
-  busy: boolean
-  uploading: boolean
-  action: (dialog: ReportDialog) => void
-  upload: (file: File | undefined) => void
-  retry: (jobId: number) => void
+  context: () => void
 }) {
-  const fileInput = useRef<HTMLInputElement>(null)
   const conclusion = report.conclusion
-  const parseJobs = report.parseJobs ?? []
-  return <aside aria-label="报告详情" className="details report-detail">
-    <div className="detail-bar"><h2>报告详情</h2><small>#{report.id} · v{report.version}</small></div>
+  return <aside aria-label="报告详情" className="report-detail">
+    <div className="detail-bar"><h2>报告详情</h2><small>#{report.id} · v{report.version}</small>
+      <Button size="small" icon={<SlidersHorizontal size={14}/>} onClick={context}>调整上下文</Button></div>
     <div className="detail-body">
       <div className="field-title"><h3>{report.metadata.title}</h3>
         <span className="status" data-status={conclusion.status}>{conclusion.status}</span></div>
@@ -38,15 +34,9 @@ export function ReportDetail({ report, ruleDiff, busy, uploading, action, upload
         <p className="source">基线：{conclusion.baselineGrade ?? '–'} 级 · {conclusion.baselinePath || '未形成'} · 目录 {report.catalogVersion} · 规则 {report.rulesVersion}</p>
         {conclusion.mixed && <p className="notice">报告包含多个分类路径：{(conclusion.paths ?? []).join('；')}</p>}
         {(conclusion.gaps ?? []).map(gap => <p className="notice" key={gap}>{gap}</p>)}
-        <div className="report-actions">
-          <Button size="small" icon={<PencilLine size={14}/>} onClick={() => action('review')}>人工复核</Button>
-          <Button size="small" icon={<FileText size={14}/>} onClick={() => action('context')}>调整上下文</Button>
-          <Button size="small" icon={<Bot size={14}/>} onClick={() => action('assist')}>模型辅助</Button>
-          <Button size="small" icon={<Download size={14}/>} href={`/api/reports/${report.id}/export`}>导出报告</Button>
-        </div>
       </section>
       <section>
-        <h4><PencilLine size={16}/>调整依据</h4>
+        <h4><ListChecks size={16}/>调整依据</h4>
         {(conclusion.adjustments ?? []).length === 0 && <p className="muted">未触发额外调整，报告级别取字段最高级别</p>}
         {(conclusion.adjustments ?? []).map((item, index) => <div className="entry" key={`${item.ruleId}:${index}`}>
           <strong>{item.ruleId} · {item.title} · {item.effect}{item.conflictKind ? ` · ${item.conflictKind}` : ''}{item.fromGrade !== null && item.toGrade !== null && item.fromGrade !== item.toGrade ? `（${item.fromGrade} → ${item.toGrade} 级）` : ''}</strong>
@@ -54,7 +44,7 @@ export function ReportDetail({ report, ruleDiff, busy, uploading, action, upload
         </div>)}
       </section>
       <section>
-        <h4><CheckCheck size={16}/>证据链</h4>
+        <h4><FileCheck2 size={16}/>证据链</h4>
         {(conclusion.evidence ?? []).map((item, index) => <div className="entry" key={`${item.kind}:${item.ref}:${index}`}>
           <strong>{item.kind} · {item.label}</strong>
           <p>{item.detail}</p>
@@ -62,7 +52,7 @@ export function ReportDetail({ report, ruleDiff, busy, uploading, action, upload
         </div>)}
       </section>
       <section>
-        <h4><FileText size={16}/>上下文与场景</h4>
+        <h4><SlidersHorizontal size={16}/>上下文与场景</h4>
         <p className="source">{report.metadata.description || '未填写报告说明'}</p>
         {sceneKeys.map(([key, label]) => {
           const factor = report.metadata.sceneProfile?.[key]
@@ -83,32 +73,86 @@ export function ReportDetail({ report, ruleDiff, busy, uploading, action, upload
           {item.source && <small>{item.source}</small>}
         </div>)}
       </section>
+      {ruleDiff && (ruleDiff.diff.changed || ruleDiff.preview.changedGrade || ruleDiff.preview.changedStatus) && <section>
+        <h4><GitCompare size={16}/>规则版本差异</h4>
+        <p className="source">冻结规则版本 {ruleDiff.diff.frozenVersion} · 当前生效规则版本 {ruleDiff.diff.currentVersion}</p>
+        {(ruleDiff.diff.added ?? []).length > 0 && <p>新增规则：{(ruleDiff.diff.added ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
+        {(ruleDiff.diff.removed ?? []).length > 0 && <p>停用或变化规则：{(ruleDiff.diff.removed ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
+        {(ruleDiff.diff.unchanged ?? []).length > 0 && <p>未变化规则：{(ruleDiff.diff.unchanged ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
+        <p>按当前生效规则预评估：{ruleDiff.preview.grade ?? '–'} 级 · {ruleDiff.preview.status}（级别{ruleDiff.preview.changedGrade ? '变化' : '未变化'}，状态{ruleDiff.preview.changedStatus ? '变化' : '未变化'}）</p>
+        <p className="muted">{ruleDiff.note}</p>
+      </section>}
       <section>
-        <h4><FileText size={16}/>报告原文与结构</h4>
-        <p className="source">支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片；不保存原文件，解析结果保留页码、章节、表格与行号；长文件在后台解析，可继续操作；服务重启后未完成任务标为已中断；扫描件和图片未配置 OCR 时标为需人工补录</p>
-        <div className="report-actions">
-          <Button size="small" icon={<FileText size={14}/>} loading={uploading}
-            onClick={() => fileInput.current?.click()}>上传原文/清单</Button>
-          <input ref={fileInput} type="file" aria-label="上传报告文件" hidden
-            accept=".pdf,.docx,.html,.htm,.json,.csv,.xlsx,.png,.jpg,.jpeg"
-            onChange={e => { upload(e.target.files?.[0]); e.target.value = '' }}/>
-        </div>
-        {parseJobs.length > 0 && <div className="parse-jobs">
-          <p className="source">后台解析任务</p>
-          {parseJobs.slice(0, 5).map(job => <div className="entry document-entry" key={`job-${job.id}`}>
-            <strong>#{job.id} {job.filename} · {job.status}{job.documentStatus ? `（${job.documentStatus}）` : ''}</strong>
-            <p>第 {job.attempts} 次解析{job.timeoutSeconds ? ` · 超时限制 ${job.timeoutSeconds} 秒` : ''}{job.durationMs != null ? ` · 耗时 ${(job.durationMs / 1000).toFixed(1)} 秒` : ''}</p>
-            {job.startedAt && (job.status === '解析中' || job.status === '排队中') && <p className="muted">
-              已用 <Elapsed start={job.startedAt} active/>，可离开页面继续执行
-            </p>}
-            {job.message && <p className="notice">{job.message}</p>}
-            {job.retryable && <div className="report-actions">
-              <Button size="small" loading={busy} onClick={() => retry(job.id)}>重试解析</Button>
-            </div>}
+        <h4><ClipboardList size={16}/>模板检查</h4>
+        {!report.template ? <p className="muted">未指定报告类型模板</p> : <>
+          <p className="source">模板 {report.template.name} · {report.template.version}，仅作人工核对清单，不改变报告结论</p>
+          {(report.templateHints ?? []).length === 0 ? <p className="muted">模板检查项均已满足</p> :
+            (report.templateHints ?? []).map(hint => <div className="entry" key={hint.code}>
+              <strong>{hint.kind} · {hint.label}</strong>
+              <p>{hint.message}</p>
+            </div>)}
+        </>}
+      </section>
+      <section>
+        <h4><History size={16}/>复核记录</h4>
+        {(report.history ?? []).length === 0 ? <p className="muted">尚未人工复核</p> :
+          (report.history ?? []).map((item, index) => <div className="entry" key={index}>
+            <strong>{item.decision} · {item.path || '–'} · {item.grade ?? '–'} 级</strong>
+            <p>{item.reason} · {item.reviewer} · {stamp.format(new Date(item.time))}</p>
           </div>)}
-        </div>}
-        {(report.documents ?? []).length === 0 ? <p className="muted">尚未上传报告原文或结构化清单</p> :
-          (report.documents ?? []).map(doc => <div className="entry document-entry" key={doc.id}>
+      </section>
+    </div>
+  </aside>
+}
+
+// 报告原文面板（右栏）：上传原文或清单、后台解析任务状态与解析出的章节和表格
+export function ReportSource({ report, uploading, upload, retry, review }: {
+  report: Report
+  uploading: boolean
+  upload: (file: File | undefined) => void
+  retry: (jobId: number) => void
+  review: () => void
+}) {
+  const fileInput = useRef<HTMLInputElement>(null)
+  const parseJobs = report.parseJobs ?? []
+  const documents = report.documents ?? []
+  return <aside aria-label="报告原文" className="details report-source">
+    <div className="detail-bar">
+      <h2><ScrollText size={17}/>报告原文</h2>
+      <small>{documents.length ? `${documents.length} 份` : '未上传'}</small>
+      <Button size="small" icon={<Upload size={14}/>} loading={uploading}
+        onClick={() => fileInput.current?.click()}>上传原文</Button>
+      <input ref={fileInput} type="file" aria-label="上传报告文件" hidden
+        accept=".pdf,.docx,.html,.htm,.json,.csv,.xlsx,.png,.jpg,.jpeg"
+        onChange={e => { upload(e.target.files?.[0]); e.target.value = '' }}/>
+    </div>
+    <div className="detail-body">
+      <ul className="source-list">
+        <li>支持 PDF、DOCX、HTML、JSON、CSV、XLSX 和 PNG/JPG 图片</li>
+        <li>不保存原文件，解析结果保留页码、章节、表格与行号</li>
+        <li>长文件在后台解析，可继续操作</li>
+        <li>服务重启后未完成任务标为已中断</li>
+        <li>扫描件和图片未配置 OCR 时标为需人工补录</li>
+      </ul>
+      {parseJobs.length > 0 && <section className="parse-jobs">
+        <h4>后台解析任务</h4>
+        {parseJobs.slice(0, 5).map(job => <div className="entry document-entry" key={`job-${job.id}`}>
+          <strong>#{job.id} {job.filename} · {job.status}{job.documentStatus ? `（${job.documentStatus}）` : ''}</strong>
+          <p>第 {job.attempts} 次解析{job.timeoutSeconds ? ` · 超时限制 ${job.timeoutSeconds} 秒` : ''}{job.durationMs != null ? ` · 耗时 ${(job.durationMs / 1000).toFixed(1)} 秒` : ''}</p>
+          {job.startedAt && (job.status === '解析中' || job.status === '排队中') && <p className="muted">
+            已用 <Elapsed start={job.startedAt} active/>，可离开页面继续执行
+          </p>}
+          {job.message && <p className="notice">{job.message}</p>}
+          {job.retryable && <div className="report-actions">
+            <Button size="small" onClick={() => retry(job.id)}>重试解析</Button>
+          </div>}
+        </div>)}
+      </section>}
+      {documents.length === 0
+        ? <EmptyState icon={<FileText size={28}/>} title="尚未上传报告原文或结构化清单"/>
+        : <section>
+          <h4>已解析内容</h4>
+          {documents.map(doc => <div className="entry document-entry" key={doc.id}>
             <strong>{doc.filename} · {doc.kind.toUpperCase()} · {doc.status}</strong>
             <p>{doc.method}{doc.pages ? ` · ${doc.pages} 页` : ''}</p>
             {(doc.issues ?? []).map(issue => <p className="notice" key={issue}>{issue}</p>)}
@@ -138,35 +182,10 @@ export function ReportDetail({ report, ruleDiff, busy, uploading, action, upload
               {(doc.tables ?? []).length > 10 && <p className="muted">仅显示前 10 张表</p>}
             </details>}
           </div>)}
-      </section>
-      {ruleDiff && (ruleDiff.diff.changed || ruleDiff.preview.changedGrade || ruleDiff.preview.changedStatus) && <section>
-        <h4><ShieldCheck size={16}/>规则版本差异</h4>
-        <p className="source">冻结规则版本 {ruleDiff.diff.frozenVersion} · 当前生效规则版本 {ruleDiff.diff.currentVersion}</p>
-        {(ruleDiff.diff.added ?? []).length > 0 && <p>新增规则：{(ruleDiff.diff.added ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
-        {(ruleDiff.diff.removed ?? []).length > 0 && <p>停用或变化规则：{(ruleDiff.diff.removed ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
-        {(ruleDiff.diff.unchanged ?? []).length > 0 && <p>未变化规则：{(ruleDiff.diff.unchanged ?? []).map(item => `#${item.id} ${item.name}（${item.effect}）`).join('、')}</p>}
-        <p>按当前生效规则预评估：{ruleDiff.preview.grade ?? '–'} 级 · {ruleDiff.preview.status}（级别{ruleDiff.preview.changedGrade ? '变化' : '未变化'}，状态{ruleDiff.preview.changedStatus ? '变化' : '未变化'}）</p>
-        <p className="muted">{ruleDiff.note}</p>
-      </section>}
-      <section>
-        <h4><FileText size={16}/>模板检查</h4>
-        {!report.template ? <p className="muted">未指定报告类型模板</p> : <>
-          <p className="source">模板 {report.template.name} · {report.template.version}，仅作人工核对清单，不改变报告结论</p>
-          {(report.templateHints ?? []).length === 0 ? <p className="muted">模板检查项均已满足</p> :
-            (report.templateHints ?? []).map(hint => <div className="entry" key={hint.code}>
-              <strong>{hint.kind} · {hint.label}</strong>
-              <p>{hint.message}</p>
-            </div>)}
-        </>}
-      </section>
-      <section>
-        <h4><History size={16}/>复核记录</h4>
-        {(report.history ?? []).length === 0 ? <p className="muted">尚未人工复核</p> :
-          (report.history ?? []).map((item, index) => <div className="entry" key={index}>
-            <strong>{item.decision} · {item.path || '–'} · {item.grade ?? '–'} 级</strong>
-            <p>{item.reason} · {item.reviewer} · {new Date(item.time).toLocaleString()}</p>
-          </div>)}
-      </section>
+        </section>}
+    </div>
+    <div className="detail-footer">
+      <Button block type="primary" icon={<UserCheck size={17}/>} onClick={review}>人工复核</Button>
     </div>
   </aside>
 }

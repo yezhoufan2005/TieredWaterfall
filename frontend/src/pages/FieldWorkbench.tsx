@@ -1,41 +1,39 @@
 import { useEffect, useRef, useState } from 'react'
-import { Button, Checkbox, Input, Modal, Pagination, Tooltip, message } from 'antd'
-import { Bot, BookOpen, Download, FileSpreadsheet, History, Keyboard, PanelRight, Presentation, Search, Upload } from 'lucide-react'
+import { Button, Checkbox, Modal, Pagination, Radio, Tooltip, message } from 'antd'
+import { Bot, Download, FileSpreadsheet, Keyboard, Lightbulb, PanelRight } from 'lucide-react'
 import { AppShell } from '../app/AppShell'
+import { navigate } from '../app/router'
+import { useRefresh } from '../app/refresh'
 import { Details, Status } from '../Details'
-import { ApproveDialog, ImportDialog, ReviewDialog, RuleDialog, TaskDialog } from '../Dialogs'
+import { ApproveDialog, ReviewDialog } from '../Dialogs'
 import {
-  adopt, adoptBatch, approveRule, baseVersion, cancelRun, createTask, getModel, getTask, review, reviewBatch, runStatus, startRun,
+  adopt, adoptBatch, approveRule, baseVersion, cancelRun, createTask, getModel, getTask, review, reviewBatch, runStatus, startRun, taskExportUrl,
   type Approval, type Field, type RecordRow, type Review, type RunState, type Task,
 } from '../api'
 import { BatchAdoptDialog, BatchReviewDialog } from '../Batch'
+import { DialogActions } from '../dialog'
 import { download, exportCsv } from '../csv'
 import { Guide, steps } from '../Guide'
 import { AdoptDialog, ModelDialog, SuggestionView, passed } from '../Model'
 import { samples } from '../samples'
+import { compileSearch, searchCells } from '../search'
+import { EmptyState, Loading, SearchInput } from '../ui'
 
 const filters = ['全部字段', '待确认', '待复核', '已匹配', '已复核'] as const
 type Filter = typeof filters[number]
 // 待复核按原因细分：参考值待核实、同名或多条规则待消歧、规则库无条目待补充依据
 const reasons = ['全部原因', '仅标准参考', '同名候选', '多条规则', '无适用规则'] as const
 type Reason = typeof reasons[number]
-type Dialog = 'import' | 'terms' | 'edit' | 'review' | 'export' | 'tasks' | 'keys' | 'model' | 'adopt' | 'approve' | 'batchReview' | 'batchAdopt'
+type Dialog = 'edit' | 'review' | 'export' | 'keys' | 'model' | 'adopt' | 'approve' | 'batchReview' | 'batchAdopt'
 // 全量 1,272 行一次渲染时切换筛选约 0.3 秒，分页后保持即时响应
 const PAGE_SIZE = 100
 const shortcuts = [
-  ['J / ↓', '下一条'], ['K / ↑', '上一条'], ['/', '搜索'], ['R', '人工复核或补充术语'],
-  ['E', '修正业务术语'], ['Q', '勾选或取消当前字段'], ['Esc', '窄屏时返回清单'], ['⌘K / Ctrl+K', '命令面板（开关开启时）'], ['?', '快捷键说明'],
+  ['J / ↓', '下一条'], ['K / ↑', '上一条'], ['/', '搜索'], ['R', '人工复核或补充业务术语'],
+  ['E', '修正业务术语'], ['Q', '勾选或取消当前字段'], ['Esc', '窄屏时返回清单'], ['⌘+K / Ctrl+K', '命令面板'], ['?', '快捷键说明'],
 ]
 
 const pick = <T extends string>(options: readonly T[], value: string | null) =>
   options.find(option => option === value) ?? options[0]
-
-function modeLabel(catalog: Task['catalog']) {
-  const base = baseVersion(catalog) === 'reference-v1'
-    ? '仅内置参考'
-    : catalog.version.startsWith('sl323-') ? '本地标准库' : '演示目录'
-  return `${base}${catalog.tendencies ? ' · 业务倾向' : ''}${Object.keys(catalog.projectRules ?? {}).length ? ` · 项目规则 ${Object.keys(catalog.projectRules ?? {}).length} 条` : ''}`
-}
 
 export function FieldWorkbenchPage({ taskId }: { taskId: number }) {
   const [task, setTask] = useState<Task>()
@@ -46,8 +44,15 @@ export function FieldWorkbenchPage({ taskId }: { taskId: number }) {
       .catch(failure => { if (!stopped) setError(failure instanceof Error ? failure.message : '任务加载失败') })
     return () => { stopped = true }
   }, [taskId])
-  if (error) return <div className="empty" role="alert">任务加载失败：{error}<Button href="/fields">返回字段任务</Button></div>
-  if (!task) return <div className="empty">正在载入任务…</div>
+  if (error) return <AppShell route={{ page: 'field', id: taskId }} crumbs={[{ label: '字段任务', to: '/fields' }, { label: '加载失败' }]}>
+    <div className="page"><div role="alert">
+      <EmptyState icon={<FileSpreadsheet size={28}/>} title={`任务加载失败：${error}`}
+        action={<Button onClick={() => navigate('/fields')}>返回字段任务</Button>}/>
+    </div></div>
+  </AppShell>
+  if (!task) return <AppShell route={{ page: 'field', id: taskId }} crumbs={[{ label: '字段任务', to: '/fields' }, { label: '加载中' }]}>
+    <Loading text="正在载入任务…" className="page-loading"/>
+  </AppShell>
   return <Workbench initial={task}/>
 }
 
@@ -73,16 +78,19 @@ function Workbench({ initial }: {initial: Task}) {
   const [showDetail, setShowDetail] = useState(false)
   const [checked, setChecked] = useState<number[]>([])
   const [dialog, setDialog] = useState<Dialog>()
+  const [reload, setReload] = useState(0)
+  useRefresh(() => setReload(value => value + 1))
+  useEffect(() => { if (!reload) return; getTask(task.id).then(fresh => setTask(old => old.id === fresh.id ? { ...old, rows: fresh.rows, suggestions: fresh.suggestions } : old)).catch(() => {}) }, [reload, task.id])
   const [run, setRun] = useState<RunState | null>(null)
   const [configured, setConfigured] = useState(false)
   const [toast, context] = message.useMessage()
   const list = useRef<HTMLDivElement>(null)
   const guideRef = useRef<number | null>(guide)
-  const query = search.trim().toLowerCase()
+  const matcher = compileSearch(search)
   function matches(row: RecordRow) {
+    if (!matcher) return true
     const { term, result } = row
-    return [`${row.table}.${row.code}`, row.note, row.tableNote, term, result?.path]
-      .join(' ').toLowerCase().includes(query)
+    return matcher(searchCells(`${row.table}.${row.code}`, row.note, row.tableNote, term, result?.path))
   }
   const matched = rows.filter(matches)
   const byStatus = filter === '全部字段' ? matched : matched.filter(r => r.status === filter)
@@ -140,22 +148,17 @@ function Workbench({ initial }: {initial: Task}) {
     document.getElementById(`row-${selected}`)?.scrollIntoView({block: 'nearest'})
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // 记录用户已查看字段详情，用于首页首次使用清单
-  useEffect(() => {
-    if (!active) return
-    try { localStorage.setItem('tw.home.viewed', '1') } catch { /* 浏览器禁用存储时忽略 */ }
-  }, [active?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-
   function focusRow(id: number) {
     requestAnimationFrame(() => {
-      const button = document.getElementById(`row-${id}`)
-      button?.scrollIntoView({block: 'nearest'})
-      button?.focus({preventScroll: true})
+      const row = document.getElementById(`row-${id}`)
+      row?.scrollIntoView({block: 'nearest'})
+      row?.querySelector<HTMLButtonElement>('button')?.focus({preventScroll: true})
     })
   }
 
   function select(id: number) {
+    // 只有用户主动选择行才记录为已查看字段依据，自动选中首行不算
+    try { localStorage.setItem('tw.home.viewed', '1') } catch { /* 浏览器禁用存储时忽略 */ }
     setSelected(id)
     const at = visible.findIndex(r => r.id === id)
     if (at >= 0) setPage(Math.floor(at / PAGE_SIZE) + 1)
@@ -342,19 +345,16 @@ function Workbench({ initial }: {initial: Task}) {
     return () => document.removeEventListener('keydown', onKey)
   })
 
-  return <AppShell route={{ page: 'field', id: task.id }} mode={modeLabel(task.catalog)}>
+  return <AppShell route={{ page: 'field', id: task.id }} crumbs={[{ label: '字段任务', to: '/fields' }, { label: `#${task.id} ${filename || '雨水情 · 合成样例'}` }]}>
     <div className="page workbench" data-detail={showDetail && !!active}>
       {context}
       <div className="task">
-        <div className="task-label"><h1>字段核对</h1><span title={filename}><FileSpreadsheet size={16}/>{filename || '雨水情 · 合成样例'}</span></div>
+        <div className="task-label"><h1>#{task.id} {filename || '雨水情 · 合成样例'}</h1><span className="muted">目录 {task.catalog.version}</span></div>
         <div className="actions">
-          <Button icon={<Presentation size={15}/>} disabled={busy} onClick={() => startGuide()}>演示引导</Button>
+          <Button icon={<Lightbulb size={15}/>} onClick={() => void startGuide()}>演示引导</Button>
           <Button icon={<Bot size={15}/>} onClick={() => setDialog('model')}>
             模型建议{running ? ` ${progress}/${run.total}` : passed(task).length ? ` · ${passed(task).length} 条可采纳` : ''}</Button>
-          <Button icon={<History size={15}/>} onClick={() => setDialog('tasks')}>历史任务</Button>
-          <Button icon={<Upload size={15}/>} onClick={() => setDialog('import')}>导入清单</Button>
-          <Button type="text" icon={<BookOpen size={15}/>} onClick={() => setDialog('terms')}>标准与规则</Button>
-          <Button type="primary" icon={<Download size={16}/>} onClick={() => setDialog('export')}>导出结果</Button>
+          <Button type="primary" icon={<Download size={16}/>} onClick={() => setDialog('export')}>导出字段</Button>
         </div>
       </div>
       {guide !== null && baseVersion(task.catalog) === 'demo-v1' && <Guide step={guide} rows={rows}
@@ -366,8 +366,7 @@ function Workbench({ initial }: {initial: Task}) {
               onClick={() => refine(() => {setFilter(name); setReason('全部原因')})}>{name}
               <span>{name === '全部字段' ? matched.length : matched.filter(r => r.status === name).length}</span>
             </button>)}</div>
-            <Input placeholder="搜索表名、字段或术语" aria-label="搜索字段" prefix={<Search size={15}/>} allowClear
-              value={search} onChange={e => refine(() => setSearch(e.target.value))}/>
+            <SearchInput placeholder="表名、字段或术语" label="搜索字段" value={search} onChange={value => refine(() => setSearch(value))}/>
           </div>
           {filter === '待复核' && <div className="reasons" role="group" aria-label="待复核原因">{reasons.map(name =>
             <button type="button" key={name} aria-pressed={name === reason} onClick={() => refine(() => setReason(name))}>{name}
@@ -382,12 +381,12 @@ function Workbench({ initial }: {initial: Task}) {
                 <th>来源字段</th><th>业务术语</th><th>分类路径</th><th>级别</th><th>状态</th></tr></thead>
               <tbody>{shown.map(row => {
                 const {term, result, status} = row
-                return <tr key={row.id} aria-selected={row === active} onClick={() => select(row.id)}>
+                return <tr key={row.id} id={`row-${row.id}`} aria-selected={row === active} onClick={() => select(row.id)}>
                   <td className="check-col" onClick={e => e.stopPropagation()}>
                     <Checkbox aria-label={`选择 ${row.table}.${row.code}`} checked={checkedSet.has(row.id)}
                       onChange={() => toggleChecked(row.id)}/>
                   </td>
-                  <td><button id={`row-${row.id}`} className="field-key" onKeyDown={e => {
+                  <td><button className="field-key" onKeyDown={e => {
                     if (!['ArrowUp', 'ArrowDown'].includes(e.key)) return
                     e.preventDefault()
                     const next = visible[visible.indexOf(row) + (e.key === 'ArrowUp' ? -1 : 1)]
@@ -400,11 +399,11 @@ function Workbench({ initial }: {initial: Task}) {
                 </tr>
               })}</tbody>
             </table>
-            {!active && <div className="empty">没有符合条件的字段<Button type="link" onClick={resetView}>清除筛选</Button></div>}
+            {!active && <EmptyState icon={<FileSpreadsheet size={28}/>} title="没有符合条件的字段" action={<Button onClick={resetView}>清除筛选</Button>}/>}
           </div>
           {checked.length > 0 && <div className="batch-bar" role="region" aria-label="批量操作">
-            <span>已选 <b>{checked.length}</b> 条</span>
-            <Button size="small" onClick={() => setDialog('batchAdopt')}>批量采纳建议</Button>
+            <span>已选 {checked.length} 条</span>
+            <Button size="small" onClick={() => setDialog('batchAdopt')}>批量采纳</Button>
             <Button size="small" onClick={() => setDialog('batchReview')}>批量复核</Button>
             <Button size="small" onClick={() => {download(`所选字段-${checked.length}条.csv`, exportCsv(checkedRows, task.catalog.version)); markExported()}}>导出所选</Button>
             <Button size="small" type="text" onClick={() => setChecked([])}>清除选择</Button>
@@ -413,8 +412,8 @@ function Workbench({ initial }: {initial: Task}) {
             <Pagination simple size="small" hideOnSinglePage showSizeChanger={false} current={current} pageSize={PAGE_SIZE} total={visible.length}
               onChange={next => {setPage(next); setSelected(-1); list.current?.scrollTo(0, 0)}}/>
             <span>任务 #{task.id} · 本机已保存</span>
-            <Tooltip title="快捷键（?）"><Button type="text" size="small" aria-label="快捷键" icon={<Keyboard size={15}/>} onClick={() => setDialog('keys')}/></Tooltip>
-            {active && <Tooltip title="查看当前字段"><Button type="text" size="small" aria-label="查看当前字段" icon={<PanelRight size={15}/>} onClick={() => select(active.id)}/></Tooltip>}
+            <Tooltip title="快捷键（?）"><Button className="icon-button" type="text" size="small" aria-label="快捷键" icon={<Keyboard size={15}/>} onClick={() => setDialog('keys')}/></Tooltip>
+            {active && <Tooltip title="查看当前字段"><Button className="icon-button" type="text" size="small" aria-label="查看当前字段" icon={<PanelRight size={15}/>} onClick={() => select(active.id)}/></Tooltip>}
           </div>
         </div>
         {active ? <Details row={active} position={position} total={visible.length}
@@ -426,9 +425,6 @@ function Workbench({ initial }: {initial: Task}) {
             adopt={() => setDialog('adopt')}/>}/>
           : <aside className="details empty">未选择字段</aside>}
       </main>
-      {dialog === 'import' && <ImportDialog busy={busy} close={close} load={(fields, name, tendencies) => submit(async () => { await load(fields, name, tendencies) })}/>}
-      {dialog === 'terms' && <RuleDialog catalog={task.catalog} close={close}/>}
-      {dialog === 'tasks' && <TaskDialog current={task.id} close={close}/>}
       {dialog === 'model' && <ModelDialog task={task} run={run} busy={busy} close={close}
         start={(ids, retry) => void generate(ids, retry)} cancel={() => void stop()} batch={(ids, reason) => submit(() => batch(ids, reason))}/>}
       {active && dialog === 'adopt' && task.suggestions?.[active.id] && <AdoptDialog row={active} suggestion={task.suggestions[active.id]}
@@ -439,21 +435,11 @@ function Workbench({ initial }: {initial: Task}) {
         apply={(path, grade, reason) => submit(() => batchReview(path, grade, reason))}/>}
       {dialog === 'batchAdopt' && <BatchAdoptDialog rows={checkedRows} ready={passed(task).map(r => r.id)} busy={busy} close={close}
         apply={(ids, reason) => submit(() => batch(ids, reason))}/>}
-      <Modal title="快捷键" open={dialog === 'keys'} onCancel={close} footer={null} width={420}>
+      <Modal centered title="快捷键" open={dialog === 'keys'} onCancel={close} footer={null} width={420}>
         <p className="muted">在清单或详情中使用，输入框内不生效</p>
         <dl className="keys">{shortcuts.map(([key, action]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{action}</dd></div>)}</dl>
       </Modal>
-      <Modal title="导出结果" open={dialog === 'export'} onCancel={close} cancelText="取消" okText="导出全部 CSV"
-        onOk={() => {download('字段核对结果.csv', exportCsv(rows, task.catalog.version)); markExported(); close()}}>
-        <p>全部 {rows.length} 个字段 · 本地目录 {task.catalog.version} · 包含状态、待复核原因、依据与复核说明列</p>
-        <Button href={`/api/tasks/${task.id}/export`} icon={<Download size={15}/>} onClick={() => { markExported(); close() }}>下载全部 XLSX</Button>
-        {rows.length !== visible.length && <Button disabled={!visible.length} onClick={() => {
-          download('筛选结果.csv', exportCsv(visible, task.catalog.version)); markExported(); close()
-        }}>仅导出当前筛选的 {visible.length} 条</Button>}
-        {checked.length > 0 && <Button onClick={() => {
-          download(`所选字段-${checked.length}条.csv`, exportCsv(checkedRows, task.catalog.version)); markExported(); close()
-        }}>仅导出所选 {checked.length} 条</Button>}
-      </Modal>
+      <ExportFieldsDialog open={dialog === 'export'} task={task} rows={rows} visible={visible} checkedRows={checkedRows} close={close}/>
     </div>
   </AppShell>
 }
@@ -461,4 +447,64 @@ function Workbench({ initial }: {initial: Task}) {
 // 首次使用清单记录已完成的引导步骤，只存本机浏览器，不上传
 function markExported() {
   try { localStorage.setItem('tw.home.exported', '1') } catch { /* 浏览器禁用存储时忽略 */ }
+}
+
+type ExportScope = 'all' | 'filtered' | 'selected'
+type ExportFormat = 'csv' | 'xlsx'
+
+// 导出字段：范围和格式分开选择；CSV 在本机生成，XLSX 由后端按同一范围生成
+function ExportFieldsDialog({ open, task, rows, visible, checkedRows, close }: {
+  open: boolean
+  task: Task
+  rows: RecordRow[]
+  visible: RecordRow[]
+  checkedRows: RecordRow[]
+  close: () => void
+}) {
+  const [scope, setScope] = useState<ExportScope>('all')
+  const [format, setFormat] = useState<ExportFormat>('csv')
+  const filtered = rows.length !== visible.length
+  const effectiveScope: ExportScope = scope === 'filtered' && !visible.length ? 'all'
+    : scope === 'selected' && !checkedRows.length ? 'all' : scope
+  const picked = effectiveScope === 'filtered' ? visible : effectiveScope === 'selected' ? checkedRows : rows
+  function exportNow() {
+    if (format === 'csv') {
+      const name = effectiveScope === 'all' ? '字段核对结果.csv'
+        : effectiveScope === 'filtered' ? `筛选结果-${picked.length}条.csv` : `所选字段-${picked.length}条.csv`
+      download(name, exportCsv(picked, task.catalog.version))
+    } else {
+      const url = taskExportUrl(task.id, effectiveScope === 'all' ? undefined : picked.map(row => row.id))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = ''
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+    }
+    markExported()
+    close()
+  }
+  return <Modal centered title="导出字段" open={open} onCancel={close}
+    footer={<DialogActions><Button type="primary" icon={<Download size={15}/>} onClick={exportNow}>导出 {picked.length} 条</Button></DialogActions>}>
+    <p className="muted">本地目录 {task.catalog.version} · 包含状态、待复核原因、依据与复核说明列</p>
+    <div className="export-options">
+      <fieldset>
+        <legend>导出范围</legend>
+        <Radio.Group value={effectiveScope} onChange={e => setScope(e.target.value)}>
+          <Radio value="all">全部 {rows.length} 个字段</Radio>
+          <Radio value="filtered" disabled={!visible.length}>
+            当前筛选的 {visible.length} 个字段{!filtered && '（当前展示全部）'}
+          </Radio>
+          <Radio value="selected" disabled={!checkedRows.length}>所选 {checkedRows.length} 个字段</Radio>
+        </Radio.Group>
+      </fieldset>
+      <fieldset>
+        <legend>导出格式</legend>
+        <Radio.Group value={format} onChange={e => setFormat(e.target.value)}>
+          <Radio value="csv">CSV<small>本机直接生成，便于二次处理</small></Radio>
+          <Radio value="xlsx">XLSX<small>由后端生成，列宽自动调整并带筛选表头</small></Radio>
+        </Radio.Group>
+      </fieldset>
+    </div>
+  </Modal>
 }

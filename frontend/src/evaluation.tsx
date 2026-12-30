@@ -1,5 +1,7 @@
+import { FileBarChart } from 'lucide-react'
 import type { EvaluationRun, EvaluationState } from './api'
 import { count, stamp } from './reports/shared'
+import { EmptyState, Loading } from './ui'
 
 type Metric = Record<string, unknown>
 
@@ -14,7 +16,7 @@ const labels: Record<string, string> = {
   fields: '字段一致',
   checked: '人工核对',
   agree: '一致',
-  files: '文件',
+  files: '文件数',
   parsed: '已解析',
 }
 
@@ -34,20 +36,20 @@ export function metricText(value: unknown): string {
   return ''
 }
 
-function MetricGrid({ metrics }: { metrics: Record<string, unknown> }) {
+function InlineMetrics({ metrics }: { metrics: Record<string, unknown> }) {
   const entries = Object.entries(metrics).filter(([, value]) => metricText(value) !== '')
   if (!entries.length) return <p className="muted">暂无指标</p>
-  return <dl className="eval-metrics">
+  return <dl className="eval-inline">
     {entries.map(([key, value]) => <div key={key}>
       <dt>{labels[key] ?? key}</dt><dd>{metricText(value)}</dd>
     </div>)}
   </dl>
 }
 
-function SummaryEntries({ summary }: { summary: Record<string, unknown> }) {
+function InlineSummary({ summary }: { summary: Record<string, unknown> }) {
   const entries = Object.entries(summary).filter(([, value]) => typeof value !== 'object')
   if (!entries.length) return <p className="muted">暂无摘要</p>
-  return <MetricGrid metrics={Object.fromEntries(entries)}/>
+  return <InlineMetrics metrics={Object.fromEntries(entries)}/>
 }
 
 // 最近一次评估摘要卡：首页和评估中心共用，只展示指标摘要，不展示原始材料
@@ -67,12 +69,11 @@ export function EvaluationSummaryCard({ evaluation }: { evaluation?: EvaluationS
         <small>{benchmark.cases} 个案例 · 综合命中</small></div>}
       {latest.templates && <div><span>模板指标</span><strong>{latest.templates.metrics?.fields ? metricText(latest.templates.metrics.fields) : '—'}</strong>
         <small>报告模板字段一致率</small></div>}
-      {manual && <div><span>人工核对</span><strong>{isHitTotal(manual) ? metricText(manual) : `${metricText(manual.checked ?? manual.checked)}`}</strong>
+      {manual && <div><span>人工核对</span><strong>{isHitTotal(manual) ? metricText(manual) : metricText(manual.checked ?? '')}</strong>
         <small>{metricText(manual.agree ?? '') ? `一致 ${metricText(manual.agree)} / ${metricText(manual.checked)}` : '人工核对摘要'}</small></div>}
       {latest.public?.available && <div><span>公开结构</span><strong>{metricText(latest.public.summary?.parsed ?? '')}/{metricText(latest.public.summary?.files ?? '')}</strong>
-        <small>已解析 / 文件</small></div>}
+        <small>已解析 / 文件数</small></div>}
     </div>
-    <p className="muted">指标来自本地评估脚本输出，仅展示摘要，不包含原始材料</p>
   </section>
 }
 
@@ -80,36 +81,41 @@ function RunBlock({ run }: { run: EvaluationRun }) {
   const benchmark = run.benchmark
   const ablations = Object.entries(benchmark?.ablations ?? {})
   return <div className="eval-run">
-    <div className="entry">
-      <strong>评估运行 · {run.time ? stamp.format(new Date(run.time)) : '时间未知'}</strong>
-      {benchmark && <small>合成基准 {benchmark.cases} 个案例</small>}
+    <div className="eval-run-head">
+      <strong>评估运行 · {run.time ? stamp.format(new Date(run.time)) : '示例数据'}</strong>
+      <small>{benchmark ? `合成基准 ${benchmark.cases} 个案例` : '无合成基准'}</small>
+      <small className="muted">指标来自本地评估脚本输出，不包含原始材料</small>
     </div>
     {benchmark && <section>
       <h4>合成基准</h4>
-      <MetricGrid metrics={benchmark.metrics ?? {}}/>
-      {ablations.length > 0 && <div className="table-wrap"><table className="records eval-ablations" aria-label="消融对比">
-        <thead><tr><th>配置</th><th>综合命中</th><th>级别</th><th>状态</th><th>规则</th><th>缺口</th></tr></thead>
-        <tbody>{ablations.map(([name, metrics]) => <tr key={name}>
-          <td><b>{name}</b></td>
-          <td>{metrics.all ? metricText(metrics.all) : '—'}</td>
-          <td>{metrics.grade ? metricText(metrics.grade) : '—'}</td>
-          <td>{metrics.status ? metricText(metrics.status) : '—'}</td>
-          <td>{metrics.rules ? metricText(metrics.rules) : '—'}</td>
-          <td>{metrics.gaps ? metricText(metrics.gaps) : '—'}</td>
-        </tr>)}</tbody>
-      </table></div>}
+      <div className="table-wrap"><table className="records eval-ablations" aria-label="消融对比">
+        <colgroup><col/><col/><col/><col/><col/><col/><col/></colgroup>
+        <thead><tr><th>配置</th><th>综合命中</th><th>级别</th><th>状态</th><th>规则</th><th>缺口</th><th>混合路径</th></tr></thead>
+        <tbody>
+          <tr className="eval-baseline">
+            <td><b>本次运行</b></td>
+            {['all', 'grade', 'status', 'rules', 'gaps', 'mixed'].map(key =>
+              <td key={key}>{metricText(benchmark.metrics?.[key]) || '—'}</td>)}
+          </tr>
+          {ablations.map(([name, metrics]) => <tr key={name}>
+            <td><b>{name}</b></td>
+            {['all', 'grade', 'status', 'rules', 'gaps', 'mixed'].map(key =>
+              <td key={key}>{metricText(metrics?.[key]) || '—'}</td>)}
+          </tr>)}
+        </tbody>
+      </table></div>
     </section>}
     {run.templates && <section>
       <h4>报告模板</h4>
-      <MetricGrid metrics={run.templates.metrics ?? {}}/>
+      <InlineMetrics metrics={run.templates.metrics ?? {}}/>
     </section>}
     {run.manual && <section>
       <h4>人工核对</h4>
-      {run.manual.available ? <SummaryEntries summary={run.manual.summary ?? {}}/> : <p className="muted">未运行人工核对</p>}
+      {run.manual.available ? <InlineSummary summary={run.manual.summary ?? {}}/> : <p className="muted">未运行人工核对</p>}
     </section>}
     {run.public && <section>
       <h4>公开结构</h4>
-      {run.public.available ? <SummaryEntries summary={run.public.summary ?? {}}/> : <p className="muted">未运行公开结构评估</p>}
+      {run.public.available ? <InlineSummary summary={run.public.summary ?? {}}/> : <p className="muted">未运行公开结构评估</p>}
     </section>}
   </div>
 }
@@ -117,12 +123,10 @@ function RunBlock({ run }: { run: EvaluationRun }) {
 // 模型与评估中心的评估摘要：最近一次完整摘要和最近运行记录
 export function EvaluationPanel({ evaluation, error }: { evaluation?: EvaluationState; error?: string }) {
   if (error) return <p className="error" role="alert">{error}</p>
-  if (!evaluation) return <p className="muted">正在载入评估摘要…</p>
+  if (!evaluation) return <Loading text="正在载入评估摘要…"/>
   if (!evaluation.available || !evaluation.latest) {
-    return <div className="empty-state">
-      <p>暂无本地评估输出</p>
-      <p className="muted">运行评估脚本（如 evaluate_reports.py）后将结果 JSON 输出到 TW_EVALUATION_DIR 目录，默认 .local/evaluation/reports，此处会展示最近一次摘要与运行记录</p>
-    </div>
+    return <EmptyState icon={<FileBarChart size={28}/>} title="暂无本地评估输出"
+      action={<small>在仓库根目录运行 uv run --locked python -m scripts.evaluate_reports，结果写入 .local/evaluation/reports 后此处展示最近一次摘要与运行记录</small>}/>
   }
   const runs = evaluation.runs ?? []
   return <>

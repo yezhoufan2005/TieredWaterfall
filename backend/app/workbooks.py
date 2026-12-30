@@ -156,11 +156,18 @@ def export_excel(rows: list[RecordRow], version: str) -> bytes:
     return output.getvalue()
 
 
-def export_report_excel(report, rows: list[RecordRow], rule_diff=None) -> bytes:
-    """导出报告级结论、调整依据、规则版本差异和字段级证据，供人工复核与归档"""
+def export_report_excel(report, rows: list[RecordRow], rule_diff=None, part: str = "all") -> bytes:
+    """导出报告级结论、调整依据、规则版本差异和字段级证据，供人工复核与归档
+
+    part 为 all 时含两个工作表，conclusion 或 fields 时只导出对应工作表
+    """
     book = Workbook()
     summary = book.active
-    summary.title = "报告结论"
+    if part == "fields":
+        summary.title = "字段依据"
+        _fill_field_sheet(summary, rows, report.catalogVersion)
+    else:
+        summary.title = "报告结论"
     summary.append(["报告名称", report.name])
     summary.append(["报告标题", report.metadata.title])
     summary.append(["报告类型", report.metadata.reportType or None])
@@ -325,8 +332,9 @@ def export_report_excel(report, rows: list[RecordRow], rule_diff=None) -> bytes:
             ]
         )
     _format_sheet(summary)
-    fields = book.create_sheet("字段依据")
-    _fill_field_sheet(fields, rows, report.catalogVersion)
+    if part != "conclusion":
+        fields = book.create_sheet("字段依据")
+        _fill_field_sheet(fields, rows, report.catalogVersion)
     output = BytesIO()
     book.save(output)
     return output.getvalue()
