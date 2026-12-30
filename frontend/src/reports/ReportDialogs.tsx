@@ -2,17 +2,16 @@ import { useEffect, useState } from 'react'
 import { Button, Input, Modal, Radio, Select } from 'antd'
 import { Download } from 'lucide-react'
 import {
-  createReport, listReportTemplates, listTasks,
+  listReportTemplates, listTasks, reportExportUrl,
   type Report, type ReportMetadata, type ReportTemplate, type TaskSummary,
 } from '../api'
-import { reportExportUrl } from '../api'
 import { dialogGuard, DialogActions } from '../dialog'
 import { samples } from '../samples'
 import { FieldLabel, HelpTip, Required } from '../ui'
 import { emptyMeta, MetadataForm } from './shared'
 
 // 合成样例报告：与字段任务“使用样例”对齐，预填 12 条合成字段与演示元数据
-export const sampleReportName = '演示报告 · 合成样例'
+const sampleReportName = '演示报告 · 合成样例'
 export const sampleReportMeta = (): ReportMetadata => ({
   ...emptyMeta(),
   title: '2024年示例水资源公报',
@@ -181,5 +180,3 @@ export function ExportReportDialog({ report, close }: { report: Report; close: (
     </div>
   </Modal>
 }
-
-export { createReport }

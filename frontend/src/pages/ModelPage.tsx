@@ -88,13 +88,17 @@ export function ModelPage({ tab = 'service' }: { tab?: string }) {
   useRefresh(() => setReload(value => value + 1))
 
   useEffect(() => {
-    getModel().then(value => { setError(''); setStatus(value); setSettings(value.settings) })
+    getModel().then(value => {
+      setError('')
+      setStatus(value)
+      setSettings(current => current && JSON.stringify(current) !== JSON.stringify(status?.settings) ? current : value.settings)
+    })
       .catch(failure => setError(failure instanceof Error ? failure.message : '模型状态加载失败'))
     if (features.evaluationCenter) {
       getEvaluation().then(setEvaluation)
         .catch(failure => setEvalError(failure instanceof Error ? failure.message : '评估摘要加载失败'))
     }
-  }, [features.evaluationCenter, reload])
+  }, [features.evaluationCenter, reload]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = !!settings && !!status && JSON.stringify(settings) !== JSON.stringify(status.settings)
 

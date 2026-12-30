@@ -20,13 +20,12 @@ function load() {
   pending ??= getFeatures().then(value => {
     cached = value
     return value
-  }).catch(() => defaults)
+  }).catch(() => {
+    // 请求失败时不缓存默认值，后续调用可重试
+    pending = undefined
+    return defaults
+  })
   return pending
-}
-
-export function clearFeaturesCache() {
-  cached = undefined
-  pending = undefined
 }
 
 export function useFeatures(): Features {

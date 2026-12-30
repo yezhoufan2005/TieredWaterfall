@@ -61,7 +61,7 @@ export function ImportDialog({ close, load, busy, initialSample }: Closable & {
     {...dialogGuard(dirty)}
     footer={(_, { OkBtn }) => <DialogActions reset={dirty ? reset : undefined}><OkBtn/></DialogActions>}
     okText="导入并核对" okButtonProps={{ disabled: !preview.fields.length || !!error || reading }}
-    onOk={() => load(preview.fields, preview.name, !!preview.name && useTendency)}>
+    onOk={() => load(preview.fields, preview.name, !initialSample && !!preview.name && useTendency)}>
     <div className="import-upload">
       <Button type="primary" icon={<Upload size={15}/>} loading={reading} disabled={busy}
         onClick={() => fileInput.current?.click()}>
@@ -84,7 +84,7 @@ export function ImportDialog({ close, load, busy, initialSample }: Closable & {
           <td>{r.table}</td><td>{r.tableNote || '–'}</td><td>{r.code}</td><td>{r.note || '–'}</td>
         </tr>)}</tbody></table></div>
       {!!preview.ignored.length && <p className="notice">不参与判断：{preview.ignored.join('、')}</p>}
-      {preview.name && tendency && <div className="tendency-option">
+      {!initialSample && preview.name && tendency && <div className="tendency-option">
         <Checkbox checked={useTendency} disabled={!tendency.available} onChange={e => setUseTendency(e.target.checked)}>
           启用业务倾向
         </Checkbox>

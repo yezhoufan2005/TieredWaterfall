@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Input, Modal, Select } from 'antd'
+import { Button, Input, Select } from 'antd'
 import { ListChecks, ShieldCheck } from 'lucide-react'
 import {
   createReportRule, disableReportRule, listReportRules, previewReportRule,
@@ -142,10 +142,4 @@ export function ReportRulesPanel() {
       </p>}
     </div>}
   </div>
-}
-
-export function RulesDialog({ close }: { close: () => void }) {
-  return <Modal centered open title="报告级项目规则" width={780} onCancel={close} footer={null}>
-    <ReportRulesPanel/>
-  </Modal>
 }

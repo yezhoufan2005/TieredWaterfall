@@ -13,7 +13,7 @@
 body, h1, h2, h3, h4, dl, dd, p { margin: 0; }
 button, input { font: inherit; color: inherit; }
 button { border: 0; background: none; padding: 0; cursor: pointer; }
-button:focus-visible, .term-input:focus-visible {
+button:focus-visible {
   outline: 2px solid var(--brand); outline-offset: 2px;
 }
 svg { flex-shrink: 0; }
@@ -146,7 +146,6 @@ section strong { font-weight: 500; }
 .preview { overflow: auto; max-height: 48dvh; }
 .preview table { min-width: 440px; }
 .preview td { min-width: 84px; }
-.term-input { width: 100%; padding: 6px 10px; border: 1px solid #cdd7dc; border-radius: 6px; margin-top: 6px; }
 .choice { padding: 10px 0; cursor: pointer; }
 .choice input { accent-color: var(--brand); }
 .error { color: #ae2929; }
@@ -225,7 +224,6 @@ section strong { font-weight: 500; }
 .rules-panel > section > h4 { margin-bottom: 8px; }
 .context-row { display: grid; grid-template-columns: 110px minmax(0, 1fr) minmax(0, 1fr) 32px; gap: 6px; align-items: center; }
 .context-row .ant-select { width: 100%; }
-.report-list .tools { justify-content: space-between; padding: 0 18px; }
 .report-path { display: block; margin-top: 2px; font-size: 12px; }
 .report-detail .detail-bar { gap: 10px; }
 .report-detail .detail-bar small { margin-left: auto; }
@@ -282,7 +280,6 @@ section strong { font-weight: 500; }
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; margin-bottom: 18px; min-height: 35px; }
 .page-head > div:first-child { display: flex; align-items: center; min-height: 35px; }
 .page-head h1 { font-size: 24px; line-height: 1.25; }
-.page-head-meta { display: flex; align-items: center; gap: 10px; flex: none; }
 .page-head .actions { flex-wrap: wrap; justify-content: flex-end; align-items: center; min-height: 35px; }
 .card { margin-top: 16px; padding: 18px 20px; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
@@ -340,7 +337,7 @@ section strong { font-weight: 500; }
 }
 @media (max-width: 980px) {
   .sidebar { width: 60px; padding-inline: 8px; align-items: center; }
-  .sidebar-brand span, .nav-item span, .sidebar-foot { display: none; }
+  .sidebar-brand span, .nav-item span { display: none; }
   .sidebar-brand { padding: 2px 0 10px; }
   .nav-item { justify-content: center; padding: 8px; width: 42px; }
   .home-columns { grid-template-columns: 1fr; }
@@ -356,24 +353,15 @@ section strong { font-weight: 500; }
 .palette-trigger { display: flex; align-items: center; gap: 6px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 5px; font-size: 12px; color: var(--muted); }
 .palette-trigger:hover { color: var(--brand); border-color: var(--brand); }
 .palette-trigger kbd { font-size: 11px; padding: 0 4px; }
-.palette-input { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 5px; }
-.palette-input input { flex: 1; border: 0; outline: none; background: transparent; }
 .palette-list { list-style: none; margin: 10px 0 0; padding: 0; max-height: 320px; overflow: auto; }
 .palette-list button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border-radius: 5px; text-align: left; }
 .palette-list button:hover { background: var(--wash); }
 .palette-list button span { flex: 1; overflow-wrap: anywhere; }
 .palette-list button small { color: var(--muted); }
 
-/* 阶段 4：报告列表筛选与批量导出、规则中心差异视图、评估摘要 */
-.report-tools { display: grid; gap: 8px; padding: 10px 18px; }
-.report-tools .tools-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.report-batch { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.report-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.report-filters .ant-input-affix-wrapper { width: 280px; max-width: 100%; }
-.report-filters .ant-select { min-width: 108px; }
+/* 阶段 4：报告列表、规则中心差异视图与评估摘要 */
 .report-version { display: block; font-variant-numeric: tabular-nums; }
 .report-pending { display: block; color: #9a5b00; font-size: 11px; }
-.rules-switch { margin-bottom: 4px; }
 .rule-diff { display: grid; gap: 12px; }
 .rule-diff > label, .rule-diff-head .report-form label { font-size: 13px; color: var(--muted); }
 .rule-diff-head { display: grid; gap: 10px; }
@@ -406,10 +394,6 @@ section strong { font-weight: 500; }
 .eval-run-head small { color: var(--muted); }
 .eval-panel .eval-run > section { margin-top: 0; padding-top: 14px; }
 .eval-panel .eval-run > section > h4 { margin-bottom: 10px; }
-.eval-metrics { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; margin: 0; }
-.eval-metrics > div { display: grid; gap: 3px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: #fbfcfd; }
-.eval-metrics dt { font-size: 12px; }
-.eval-metrics dd { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ink); }
 .eval-panel > section { margin-top: 20px; padding-top: 16px; }
 .eval-panel > section > h4 { margin-bottom: 10px; }
 .eval-ablations { min-width: 720px; table-layout: fixed; }
@@ -433,17 +417,12 @@ section strong { font-weight: 500; }
 }
 @media (max-width: 720px) {
   .diff-grid, .eval-highlights { grid-template-columns: 1fr; }
-  .report-filters .ant-input-affix-wrapper { width: 100%; }
 }
 
-/* 走查修正：模型任务表操作列、规则目录列宽与报告空态 */
-.model-tasks th:last-child { width: 148px; }
-.model-tasks td:last-child { text-align: right; }
+/* 走查修正：规则目录列宽与报告布局 */
 .rules-page .preview table { min-width: 760px; }
 .rules-page .preview td:nth-child(4) { font-size: 12px; color: var(--muted); }
 .rules-page .catalog-tools { margin-top: 10px; }
-main.report-empty { grid-template-columns: minmax(0, 1fr); }
-main.report-empty .details { display: none; }
 main.report-layout { grid-template-columns: minmax(0, 1fr) clamp(360px, 32%, 520px); }
 .report-detail { min-width: 0; min-height: 0; flex: 1; width: 100%; display: flex; flex-direction: column; }
 .report-layout > .workspace { overflow: hidden; }
@@ -455,7 +434,6 @@ main.report-layout { grid-template-columns: minmax(0, 1fr) clamp(360px, 32%, 520
 .report-source .detail-bar h2 svg { color: var(--brand); }
 .report-source .detail-bar .ant-btn { flex: none; }
 .report-source .detail-footer { flex: none; }
-.task-label .inline-action { margin-left: 2px; }
 .report-source .detail-body { padding: 18px 20px; }
 .report-source .detail-body > .source { margin-top: 0; }
 .source-list { margin: 0; padding-left: 16px; font-size: 13px; color: var(--muted); line-height: 1.6; }
@@ -509,9 +487,6 @@ main.report-layout { grid-template-columns: minmax(0, 1fr) clamp(360px, 32%, 520
 .tasks-table tbody tr { cursor: pointer; }
 .status-list-inline { display: flex; flex-wrap: wrap; gap: 4px; }
 .status-list-inline .status { font-size: 11px; line-height: 20px; padding: 0 6px; }
-.report-tools .tools-row { margin-bottom: 8px; }
-.report-filters { margin-bottom: 0; }
-.report-batch { margin-left: auto; }
 .page.report-page .task { padding: 22px 24px 22px; }
 .page.report-page .task-label { gap: 10px; }
 .page.report-page main { margin: 0 24px 20px; }
@@ -536,7 +511,6 @@ main.report-layout { grid-template-columns: minmax(0, 1fr) clamp(360px, 32%, 520
 .export-options .ant-radio-group { display: grid; gap: 6px; }
 .export-options .ant-radio-wrapper { margin-inline-end: 0; font-size: 13px; color: var(--ink); }
 .export-options .ant-radio-wrapper small { display: block; color: var(--muted); }
-.settings-actions { display: flex; justify-content: flex-end; margin-top: 12px; }
 .ant-modal-wrap { display: flex; overflow: auto; padding: 48px 16px; }
 .ant-modal-centered::before { display: none; }
 .ant-modal-centered .ant-modal { display: block; vertical-align: top; }

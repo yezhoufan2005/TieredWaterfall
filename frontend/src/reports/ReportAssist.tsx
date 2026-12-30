@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Button, Input, Modal, message } from 'antd'
 import { CheckCheck, Send } from 'lucide-react'
 import {
-  adoptReportCandidate, getReportModel, reportModelCalls, reportModelOutbound, runReportModel,
+  getReportModel, reportModelCalls, reportModelOutbound, runReportModel,
   type Report, type ReportCallRecord, type ReportModelState,
 } from '../api'
 import { dialogGuard } from '../dialog'
@@ -15,7 +15,8 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
   close: () => void
   adopt: (candidateIndex: number, reason: string) => Promise<void>
 }) {
-  const [model, setModel] = useState<ReportModelState>()
+  const [modelState, setModelState] = useState<{ key: string; model?: ReportModelState; error?: string }>()
+  const [modelReload, setModelReload] = useState(0)
   const [toast, context] = message.useMessage()
   const [running, setRunning] = useState(false)
   const [startedAt, setStartedAt] = useState<string>()
@@ -27,16 +28,22 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
   const [reason, setReason] = useState('')
   const [adopting, setAdopting] = useState(false)
 
+  const modelKey = `${report.id}:${report.version}:${modelReload}`
   useEffect(() => {
     let cancelled = false
     getReportModel(report.id).then(next => {
-      if (cancelled) return
-      setModel(next)
+      if (!cancelled) setModelState({ key: modelKey, model: next })
     }).catch(e => {
-      if (!cancelled) toast.error(e instanceof Error ? e.message : '模型状态加载失败')
+      if (!cancelled) setModelState({ key: modelKey, error: e instanceof Error ? e.message : '模型状态加载失败' })
     })
     return () => { cancelled = true }
-  }, [report.id, report.version, toast])
+  }, [report.id, modelKey])
+  const current = modelState?.key === modelKey ? modelState : undefined
+  const model = current?.model
+  const modelError = current?.error
+  function setModel(next: ReportModelState) {
+    setModelState({ key: modelKey, model: next })
+  }
 
   // 外发预览依赖当前外发模式和报告版本，展开或版本变化时重新读取
   useEffect(() => {
@@ -99,6 +106,8 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
       await adopt(index, reason.trim())
       setAdoptIndex(undefined)
       setReason('')
+    } catch (e) {
+      toast.warning(e instanceof Error ? e.message : '采纳失败')
     } finally {
       setAdopting(false)
     }
@@ -106,7 +115,11 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
 
   return <Modal centered open title="报告模型辅助" width={760} onCancel={close} footer={null} {...dialogGuard(guardDirty)}>
     {context}
-    {!model && <Loading/>}
+    {!model && !modelError && <Loading/>}
+    {modelError && <div role="alert">
+      <p className="error">模型状态加载失败：{modelError}</p>
+      <Button onClick={() => setModelReload(value => value + 1)}>重试</Button>
+    </div>}
     {model && !model.configured && <p className="notice">未配置模型服务。在仓库根目录 .env 中设置 TW_MODEL_BASE_URL、TW_MODEL_API_KEY、TW_MODEL_NAME 后重启后端；已存建议和调用记录仍可回看</p>}
     {model?.configured && <dl className="status-list model-meta">
       <dt>当前模型</dt><dd>{model.model}</dd>
@@ -142,13 +155,15 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
             <div className="report-actions">
               <Button size="small" type="primary" loading={adopting} disabled={!reason.trim() || busy}
                 onClick={() => void confirmAdopt(index)}>确认采纳</Button>
-              <Button size="small" onClick={() => setAdoptIndex(undefined)}>取消</Button>
+              <Button size="small" onClick={() => { setAdoptIndex(undefined); setReason('') }}>取消</Button>
             </div>
           </div>}
         </div>)}
       </>)}
 
-    <details className="evidence" onToggle={e => setCallsOpen((e.target as HTMLDetailsElement).open)}>
+    <details className="evidence" onToggle={e => {
+      if (e.target === e.currentTarget) setCallsOpen((e.target as HTMLDetailsElement).open)
+    }}>
       <summary>回看已存报告调用记录</summary>
       {!calls ? <Loading/>
         : !calls.length ? <p className="muted">没有该报告的模型调用记录</p>
@@ -160,7 +175,9 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
         </div>)}
     </details>
 
-    <details className="evidence" onToggle={e => setSentOpen((e.target as HTMLDetailsElement).open)}>
+    <details className="evidence" onToggle={e => {
+      if (e.target === e.currentTarget) setSentOpen((e.target as HTMLDetailsElement).open)
+    }}>
       <summary>当前外发模式将发送的报告证据</summary>
       {typeof sent === 'string' ? <p className="muted">{sent}</p> : sent
         ? Object.entries(sent).map(([key, text]) => <p key={key}><b>[{key}]</b> {text}</p>)
@@ -168,5 +185,3 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
     </details>
   </Modal>
 }
-
-export { adoptReportCandidate }

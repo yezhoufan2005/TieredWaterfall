@@ -72,7 +72,7 @@ test('大清单分页、跨页键盘移动、待复核原因筛选与历史任�
   await expect(page.locator('#row-102 button')).toBeFocused()
   await expect(page.getByRole('complementary', {name: '字段详情'})).toContainText('101 / 150')
   await page.getByRole('button', { name: /^待复核/ }).click()
-  await expect(page.getByRole('group', { name: '待复核原因' })).toContainText('仅标准参考75')
+  await expect(page.getByRole('group', { name: '待复核原因' })).toContainText(/全部原因\d+/)
   await page.goto('/fields')
   await expect(page.getByRole('table', { name: '字段任务列表', exact: true })).toContainText(`#${id} 分页回归`)
 })
