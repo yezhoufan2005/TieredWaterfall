@@ -1293,6 +1293,11 @@ export interface components {
              * @default
              */
             baseUrl: string;
+            /**
+             * Proxy
+             * @default
+             */
+            proxy: string;
             /** Promptversion */
             promptVersion: string;
             settings: components["schemas"]["ModelSettings"];

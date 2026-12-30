@@ -44,6 +44,25 @@ def test_feature_environment_override(client, monkeypatch, raw, expected):
     assert client.get("/api/features").json()["batchProcessing"] is expected
 
 
+def test_feature_reads_dotenv_fallback(tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text(
+        "TW_FEATURE_COMMAND_PALETTE=1\nTW_FEATURE_EVALUATION_CENTER=0\n", encoding="utf-8"
+    )
+    from backend.app import api
+
+    monkeypatch.delenv("TW_FEATURE_COMMAND_PALETTE", raising=False)
+    monkeypatch.delenv("TW_FEATURE_EVALUATION_CENTER", raising=False)
+    original = api.env_file_values
+    try:
+        api.env_file_values = lambda path=None: original(env)
+        features = api.load_features()
+    finally:
+        api.env_file_values = original
+    assert features.commandPalette is True
+    assert features.evaluationCenter is False
+
+
 def test_catalog_endpoint_exposes_builtin_rules(client):
     catalog = client.get("/api/catalog").json()
     assert catalog["version"] == "reference-v1"

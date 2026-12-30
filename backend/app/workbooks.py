@@ -166,8 +166,10 @@ def export_report_excel(report, rows: list[RecordRow], rule_diff=None, part: str
     if part == "fields":
         summary.title = "字段依据"
         _fill_field_sheet(summary, rows, report.catalogVersion)
-    else:
-        summary.title = "报告结论"
+        output = BytesIO()
+        book.save(output)
+        return output.getvalue()
+    summary.title = "报告结论"
     summary.append(["报告名称", report.name])
     summary.append(["报告标题", report.metadata.title])
     summary.append(["报告类型", report.metadata.reportType or None])

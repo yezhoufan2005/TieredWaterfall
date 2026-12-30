@@ -226,6 +226,53 @@ def test_report_export_contains_summary_and_fields(client):
     fields = book["字段依据"]
     assert fields["A2"].value == 2
 
+    only_fields = client.get(f"/api/reports/{report['id']}/export?part=fields")
+    assert only_fields.status_code == 200
+    fields_book = load_workbook(BytesIO(only_fields.content))
+    assert fields_book.sheetnames == ["字段依据"]
+    assert fields_book["字段依据"]["A2"].value == 2
+    assert all(
+        cell.value != "报告名称" for row in fields_book["字段依据"].iter_rows() for cell in row
+    )
+
+
+def test_report_creation_validates_template_before_creating_task(client):
+    before = len(client.get("/api/tasks").json())
+    invalid = client.post(
+        "/api/reports",
+        json={
+            "name": "模板不存在",
+            "metadata": metadata(),
+            "fields": [field(2, "DEMO_STATION", "STNM")],
+            "demo": True,
+            "templateId": "missing-template",
+        },
+    )
+    assert invalid.status_code == 422
+    assert len(client.get("/api/tasks").json()) == before
+
+
+def test_rule_preview_ignores_invalid_field_associations(client):
+    created = create_report(
+        client,
+        [field(2, "DEMO_STATION", "STNM")],
+        associations=[
+            {
+                "kind": "其他",
+                "rowIds": [2, 99],
+                "description": "引用不存在的字段",
+                "source": "报告说明",
+            }
+        ],
+    )
+    preview = client.post(
+        "/api/report-rules/preview",
+        json=rule_request(name="关联规则", factor="其他", match="引用不存在的字段"),
+    )
+    assert preview.status_code == 200
+    assert preview.json()["matchedCount"] == 0
+    assert created["conclusion"]["status"] == "待复核"
+
 
 def test_report_scene_profile_and_field_association_amplify(client):
     scene = create_report(

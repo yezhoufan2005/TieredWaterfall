@@ -17,6 +17,7 @@ from zipfile import BadZipFile, ZipFile, ZipInfo
 
 from fastapi import FastAPI, HTTPException, Query, Response, UploadFile
 from fastapi.staticfiles import StaticFiles
+from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from xlrd import XLRDError
@@ -61,7 +62,7 @@ from .report_assist import (
     suggest_report,
 )
 from .report_parse import ParseQueue
-from .report_templates import REPORT_TEMPLATES
+from .report_templates import REPORT_TEMPLATES, find_template
 from .reporting import (
     Report,
     ReportMetadata,
@@ -137,8 +138,9 @@ class ModelStatus(BaseModel):
     configured: bool
     model: str
     host: str
-    # 完整服务地址供页面编辑，不含密钥
+    # 完整服务地址与代理供页面编辑，不含密钥
     baseUrl: str = ""
+    proxy: str = ""
     promptVersion: str
     settings: ModelSettings
     usedToday: int
@@ -169,8 +171,20 @@ class Features(BaseModel):
     demoMode: bool
 
 
+def env_file_values(path: Path = Path(".env")) -> dict[str, str]:
+    """读取仓库根目录 .env 的键值，供环境变量未设置时回退"""
+    if not path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        key, sep, value = line.partition("=")
+        if sep and not key.lstrip().startswith("#"):
+            values[key.strip()] = value.strip()
+    return values
+
+
 def load_features() -> Features:
-    """环境变量覆盖默认值；空值、0、false、off、no 均视为关闭"""
+    """环境变量优先，其次读取 .env；空值、0、false、off、no 均视为关闭"""
     defaults = {
         "TW_FEATURE_BATCH_PROCESSING": ("batchProcessing", True),
         "TW_FEATURE_EVALUATION_CENTER": ("evaluationCenter", True),
@@ -180,13 +194,23 @@ def load_features() -> Features:
         "TW_FEATURE_COMMAND_PALETTE": ("commandPalette", False),
         "TW_FEATURE_DEMO_MODE": ("demoMode", True),
     }
+    file_values = env_file_values()
     values = {}
     for name, (field, default) in defaults.items():
         raw = os.environ.get(name)
+        if raw is None:
+            raw = file_values.get(name)
         values[field] = (
             default if raw is None else raw.strip().lower() not in {"", "0", "false", "off", "no"}
         )
     return Features(**values)
+
+
+def safe_filename(raw: str | None) -> str:
+    """上传文件名只保留路径末段并去掉控制字符，避免写入工作表时触发非法字符错误"""
+    name = Path(raw or "未命名").name[:256]
+    cleaned = "".join(ch for ch in name if ch >= " " and ch not in "\x7f\ufffe\uffff")
+    return cleaned.strip() or "未命名"
 
 
 class RunRequest(BaseModel):
@@ -198,13 +222,19 @@ class RunRequest(BaseModel):
 class AdoptRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int = Field(ge=0)
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    reason: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=500, pattern=CELL_TEXT),
+    ]
 
 
 class BatchAdopt(BaseModel):
     model_config = ConfigDict(extra="forbid")
     rows: list[int] = Field(min_length=1, max_length=MAX_ROWS)
-    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+    reason: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=500, pattern=CELL_TEXT),
+    ]
 
 
 Text = Annotated[
@@ -300,7 +330,9 @@ def load_evaluation(folder: Path, limit: int = 5) -> EvaluationState:
         if not isinstance(data, dict) or not isinstance(data.get("benchmark"), dict):
             continue
         benchmark = data["benchmark"]
-        if "metrics" not in benchmark:
+        metrics = benchmark.get("metrics")
+        ablations = benchmark.get("ablations")
+        if not isinstance(metrics, dict):
             continue
         try:
             runs.append(
@@ -310,16 +342,16 @@ def load_evaluation(folder: Path, limit: int = 5) -> EvaluationState:
                         cases=int(benchmark.get("cases", 0)),
                         metrics={
                             key: metric
-                            for key, metric in (benchmark.get("metrics") or {}).items()
+                            for key, metric in metrics.items()
                             if isinstance(metric, dict)
                         },
                         ablations={
                             name: {
                                 key: metric
-                                for key, metric in value.get("metrics", value).items()
+                                for key, metric in (value.get("metrics", value)).items()
                                 if isinstance(metric, dict)
                             }
-                            for name, value in (benchmark.get("ablations") or {}).items()
+                            for name, value in (ablations or {}).items()
                             if isinstance(value, dict)
                         },
                     ),
@@ -458,6 +490,7 @@ def create_app(
         try:
             return preview_excel(content, suffix)
         except (
+            InvalidFileException,
             XLRDError,
             CompDocError,
             BadZipFile,
@@ -516,6 +549,8 @@ def create_app(
 
     @app.delete("/api/tasks/{task_id}", status_code=204)
     def delete_task(task_id: int) -> None:
+        if app.state.runner.is_active(task_id):
+            raise HTTPException(409, "该字段任务有模型批次运行中，请先停止")
         try:
             app.state.store.delete(task_id)
         except LookupError as exc:
@@ -525,6 +560,12 @@ def create_app(
 
     @app.post("/api/reports", status_code=201)
     def create_report(request: ReportRequest) -> Report:
+        # 先校验模板与分区，避免字段任务已落库后报告创建失败留下孤儿任务
+        if (
+            request.templateId is not None
+            and find_template(request.templateId, request.metadata.reportType) is None
+        ):
+            raise HTTPException(422, "报告类型模板不存在")
         if request.fields is not None:
             task = create_task(
                 TaskRequest(
@@ -654,7 +695,7 @@ def create_app(
             raise HTTPException(413, "文件超过 200 MB")
         if not content:
             raise HTTPException(422, "文件为空")
-        filename = Path(file.filename or "未命名").name[:256]
+        filename = safe_filename(file.filename)
         if background:
             try:
                 job = app.state.store.create_parse_job(
@@ -703,7 +744,7 @@ def create_app(
                 raise HTTPException(413, "文件超过 200 MB")
             if not content:
                 raise HTTPException(422, "文件为空")
-            filename = Path(file.filename or "未命名").name[:256]
+            filename = safe_filename(file.filename)
             kind = SUFFIX_KIND[suffix]
         try:
             app.state.parse_queue.retry(job_id, content, filename, kind)
@@ -920,7 +961,12 @@ def create_app(
             if summary.demo != request.demo:
                 continue
             report = app.state.store.get_report(summary.id)
-            if report is not None and rule_matches_report(rule, report):
+            task = app.state.store.get(report.taskId) if report is not None else None
+            if (
+                report is not None
+                and task is not None
+                and rule_matches_report(rule, report, task.rows)
+            ):
                 matched.append(
                     RuleImpactReport(
                         id=report.id,
@@ -1084,6 +1130,7 @@ def create_app(
             model=config.model if config else "",
             host=config.host if config else "",
             baseUrl=config.base_url if config else "",
+            proxy=config.proxy if config else "",
             promptVersion=PROMPT_VERSION,
             settings=store.model_settings(),
             usedToday=store.usage(since=day),

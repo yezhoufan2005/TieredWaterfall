@@ -243,9 +243,23 @@ def diff_report_rules(
     )
 
 
-def rule_matches_report(rule: ReportRule, report: "Report") -> bool:
+def rule_matches_report(rule: ReportRule, report: "Report", rows: list[RecordRow]) -> bool:
+    """规则是否命中报告；字段关联只计入通过引用、状态与表关系校验的条目，与结论推导一致"""
     items = list(report.metadata.context) + _scene_context(report.metadata)
-    associations = [f"{item.kind} {item.description}" for item in report.metadata.associations]
+    row_map = {row.id: row for row in rows}
+    associations: list[str] = []
+    for association in report.metadata.associations:
+        if len(set(association.rowIds)) != len(association.rowIds) or len(association.rowIds) < 2:
+            continue
+        refs = [row_map.get(row_id) for row_id in association.rowIds]
+        if any(row is None for row in refs):
+            continue
+        rows_ref = [row for row in refs if row is not None]
+        if association.kind == "跨表关联" and len({row.table for row in rows_ref}) < 2:
+            continue
+        if any(row.status not in {"已匹配", "已复核"} or row.result is None for row in rows_ref):
+            continue
+        associations.append(f"{association.kind} {association.description}")
     return rule.disabledAt is None and _rule_matches(rule, items, associations)
 
 

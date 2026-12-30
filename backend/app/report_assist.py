@@ -350,6 +350,9 @@ def adopt_candidate(
     }.get(kind)
     if scene_key:
         profile = meta.sceneProfile
+        current = getattr(profile, scene_key)
+        if current.value and current.value != value:
+            raise ValueError(f"场景画像“{kind}”已有取值“{current.value}”，请先调整上下文后再采纳")
         setattr(profile, scene_key, SceneFactor(value=value, source=source))
         return meta
     context_kind = (

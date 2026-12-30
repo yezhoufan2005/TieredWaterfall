@@ -7,6 +7,7 @@
 import base64
 import json
 import time
+from http.client import HTTPException as HttpException
 from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.error import HTTPError, URLError
@@ -89,15 +90,15 @@ class VisionClient:
                     data = json.load(response)
                 break
             except HTTPError as error:
-                if error.code in (401, 403):
-                    raise ServiceError(
-                        f"视觉模型服务拒绝访问（HTTP {error.code}），请检查密钥"
-                    ) from None
-                if error.code not in self.RETRY_STATUS:
-                    raise ModelError(f"视觉模型服务返回 HTTP {error.code}") from None
+                code = error.code
+                error.close()
+                if code in (401, 403):
+                    raise ServiceError(f"视觉模型服务拒绝访问（HTTP {code}），请检查密钥") from None
+                if code not in self.RETRY_STATUS:
+                    raise ModelError(f"视觉模型服务返回 HTTP {code}") from None
                 if attempt == self.retries:
-                    raise ServiceError(f"视觉模型服务暂不可用（HTTP {error.code}）") from None
-            except (URLError, TimeoutError, OSError) as error:
+                    raise ServiceError(f"视觉模型服务暂不可用（HTTP {code}）") from None
+            except (URLError, TimeoutError, OSError, HttpException, UnicodeDecodeError) as error:
                 if attempt == self.retries:
                     reason = "超时" if isinstance(error, TimeoutError) else "网络不可用"
                     raise ServiceError(f"视觉模型服务{reason}") from None

@@ -7,8 +7,14 @@ from zipfile import ZipFile
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
-from backend.app.api import create_app
+from backend.app.api import create_app, safe_filename
 from backend.app.documents import OcrPage, parse_document
+
+
+def test_safe_filename_strips_path_and_control_characters():
+    assert safe_filename("..\\dir/report\x01\x1f.json") == "report.json"
+    assert safe_filename("") == "未命名"
+    assert safe_filename(None) == "未命名"
 
 
 def build_pdf(text: str = "") -> bytes:
