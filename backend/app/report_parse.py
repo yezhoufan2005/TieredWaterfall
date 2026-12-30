@@ -102,13 +102,18 @@ class ParseQueue:
         )
         if current is None:
             return
-        future = self._executor.submit(
-            parse_document,
-            filename,
-            content,
-            self.ocr,
-            vision_for(self.store, current.reportId, self.vision),
-        )
+        try:
+            future = self._executor.submit(
+                parse_document,
+                filename,
+                content,
+                self.ocr,
+                vision_for(self.store, current.reportId, self.vision),
+            )
+        except RuntimeError:
+            # 执行器已关闭（服务停止中），任务不能停在“解析中”，标记为可重试的失败
+            self._fail(job_id, attempt, "解析执行器已停止，重启后重试或重新上传", started)
+            return
         try:
             document = future.result(timeout=timeout)
         except FutureTimeoutError:
