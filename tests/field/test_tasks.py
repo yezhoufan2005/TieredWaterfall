@@ -7,18 +7,12 @@ import pytest
 from fastapi.testclient import TestClient
 from openpyxl import Workbook, load_workbook
 
-from backend.app.api import create_app
 from backend.app.catalog import CATALOG
+from tests.conftest import make_app
 
 
 def field(number=2, table="ST_SED_R", code="S", note=""):
     return {"id": number, "table": table, "code": code, "tableNote": "", "note": note}
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(tmp_path / "tasks.db")) as session:
-        yield session
 
 
 def create(client, fields, demo=False):
@@ -54,8 +48,8 @@ def test_builtin_reference_rejects_unverified_descriptions(client):
 
 
 def test_review_survives_restart_and_rejects_old_version(tmp_path, monkeypatch):
-    path = tmp_path / "tasks.db"
-    with TestClient(create_app(path)) as client:
+    # 两次 make_app 指向同一临时库，用于验证重启后复核与旧版本拒绝
+    with TestClient(make_app(tmp_path)) as client:
         assert client.get("/api/tasks/latest").json() is None
         task = create(client, [field(3, "DEMO_IRR", "IRNM")], demo=True)
         assert task["rows"][0]["result"] is None
@@ -66,7 +60,7 @@ def test_review_survives_restart_and_rejects_old_version(tmp_path, monkeypatch):
         assert client.post(url, json={**change, "reason": " "}).status_code == 422
         saved = client.post(url, json=change).json()
         assert saved["status"] == "已复核" and saved["result"]["grade"] == 3
-    with TestClient(create_app(path)) as client:
+    with TestClient(make_app(tmp_path)) as client:
         assert client.get("/api/tasks/latest").json()["rows"] == [saved]
         assert client.post(url, json=change).status_code == 409
         revised = client.post(url, json={"version": 1, "term": "新术语", "reason": "修正"}).json()

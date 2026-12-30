@@ -3,11 +3,6 @@
 from io import BytesIO
 from zipfile import ZipFile
 
-import pytest
-from fastapi.testclient import TestClient
-
-from backend.app.api import create_app
-
 
 def field(number=2, table="DEMO_IRR", code="IRNM"):
     return {"id": number, "table": table, "tableNote": "", "code": code, "note": ""}
@@ -24,12 +19,6 @@ def metadata(title="示例报告"):
         "releaseForm": "原始明细",
         "context": [],
     }
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(tmp_path / "tasks.db", model=False)) as session:
-        yield session
 
 
 def create(client, title):

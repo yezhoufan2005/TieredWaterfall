@@ -3,13 +3,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app.api import create_app
-
-
-@pytest.fixture
-def client(tmp_path):
-    with TestClient(create_app(tmp_path / "features.db")) as session:
-        yield session
+from tests.conftest import make_app
 
 
 def test_feature_defaults(client):
@@ -77,7 +71,7 @@ def test_spa_fallback_serves_index_for_client_routes(tmp_path, monkeypatch):
     (static / "assets" / "app.js").write_text("console.log(1)", encoding="utf-8")
     monkeypatch.setenv("TW_STATIC", str(static))
     # 静态挂载在 create_app 时读取环境变量，直接构造一次独立应用
-    app = create_app(tmp_path / "spa.db")
+    app = make_app(tmp_path, "spa.db")
     with TestClient(app) as session:
         assert session.get("/fields/3").text == "<html>app</html>"
         assert session.get("/reports/1").status_code == 200
