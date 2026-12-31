@@ -108,10 +108,14 @@ def run(api_port: int, web_port: int, install: bool = True) -> int:
         print(f"前端 http://127.0.0.1:{web_port} （修改 frontend 后热更新）", flush=True)
         print("按 Ctrl-C 同时停止前后端", flush=True)
         while True:
-            if backend.poll() is not None:
-                return backend.returncode or 0
-            if frontend.poll() is not None:
-                return frontend.returncode or 0
+            for name, process in (("后端", backend), ("前端", frontend)):
+                if process.poll() is not None:
+                    # 子进程在脚本主动停止前退出，即使退出码为 0 也按异常结束处理
+                    code = process.returncode
+                    if code == 0:
+                        print(f"{name}进程意外退出", flush=True)
+                        return 1
+                    return code
             time.sleep(0.3)
     except KeyboardInterrupt:
         return 0

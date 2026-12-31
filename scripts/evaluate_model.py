@@ -213,6 +213,31 @@ def path_key(path: str, mapped: bool = False) -> str:
     return comparison_key("-".join(parts))
 
 
+def adjudicate_label(
+    row: RecordRow | None,
+    label: dict[str, str],
+    catalog: Catalog,
+    minimums: dict[str, int],
+) -> tuple[str, str, str] | None:
+    """单条人工标签的标准裁定结论：（类别，裁定分类，裁定分级）
+
+    缺标签或行不存在返回 None，不可裁定的标签返回类别“未裁定”并保留原值
+    """
+    if row is None or not label.get("分类") or grade_of(label.get("分级", "")) is None:
+        return None
+    raw_path = label["分类"]
+    canonical = path_key(raw_path, True)
+    alias = ADJUDICATED_ALIASES.get(canonical)
+    derived = next((c for c in row.candidates if c.source.startswith("标准派生")), None)
+    table_reference = catalog.tableReferences.get(row.table.upper())
+    if derived and table_reference:
+        return ("字段级标准证据裁定", derived.path, f"{derived.grade}级")
+    if alias:
+        grade = max(grade_of(label["分级"]), minimums.get(alias, 1))
+        return ("末级名称对应表 A.1", alias, f"{grade}级")
+    return ("未裁定", raw_path, label["分级"])
+
+
 def adjudicate_labels(
     rows: list[RecordRow], labels: dict[int, dict[str, str]], catalog: Catalog
 ) -> tuple[dict[int, dict[str, str]], dict[str, int]]:
@@ -222,24 +247,14 @@ def adjudicate_labels(
     counts: Counter[str] = Counter()
     minimums = {item.path: item.minimumGrade for item in catalog.standardReferences}
     for row_id, label in reviewed.items():
-        row = by_id.get(row_id)
-        if row is None or not label.get("分类") or grade_of(label.get("分级", "")) is None:
+        verdict = adjudicate_label(by_id.get(row_id), label, catalog, minimums)
+        if verdict is None:
             continue
-        raw_path = label["分类"]
-        canonical = path_key(raw_path, True)
-        alias = ADJUDICATED_ALIASES.get(canonical)
-        derived = next((c for c in row.candidates if c.source.startswith("标准派生")), None)
-        table_reference = catalog.tableReferences.get(row.table.upper())
-        if derived and table_reference:
-            label["分类"] = derived.path
-            label["分级"] = f"{derived.grade}级"
-            counts["字段级标准证据裁定"] += 1
-        elif alias:
-            label["分类"] = alias
-            label["分级"] = f"{max(grade_of(label['分级']), minimums.get(alias, 1))}级"
-            counts["末级名称对应表 A.1"] += 1
-        else:
-            counts["未裁定"] += 1
+        category, path, grade = verdict
+        counts[category] += 1
+        if category != "未裁定":
+            label["分类"] = path
+            label["分级"] = grade
     return reviewed, dict(sorted(counts.items()))
 
 
