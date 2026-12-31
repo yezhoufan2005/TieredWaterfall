@@ -12,12 +12,17 @@ from pydantic import BaseModel
 from xlrd import XLRDError
 from xlrd.compdoc import CompDocError
 
+from .. import __version__
 from ..catalog import Catalog
 from ..evaluation import EvaluationState, load_evaluation
 from ..features import Features, load_features
 from ..workbooks import MAX_BYTES, Preview, preview_excel
 
 router = APIRouter()
+
+
+class VersionInfo(BaseModel):
+    version: str
 
 
 class TendencyStatus(BaseModel):
@@ -33,6 +38,12 @@ class TendencyStatus(BaseModel):
 @router.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.get("/api/version")
+def version() -> VersionInfo:
+    """应用版本，与 pyproject.toml 和发布标签保持一致"""
+    return VersionInfo(version=__version__)
 
 
 @router.get("/api/features")

@@ -17,6 +17,7 @@ from alembic.config import Config
 from pydantic import BaseModel
 from sqlalchemy import MetaData, create_engine, func, select
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import IntegrityError
 
 from .catalog import classify
 from .documents import DocumentKind, ParseJob, ReportDocument
@@ -677,21 +678,24 @@ class Store:
                 and existing.effect == rule.effect
             ):
                 raise Conflict("已有相同的生效报告级项目规则，请先停用旧规则")
-        with self.engine.begin() as conn:
-            rule_id = conn.execute(
-                self.report_rule_table.insert().values(
-                    demo=request.demo,
-                    created_at=now,
-                    disabled_at=None,
-                    payload={},
+        try:
+            with self.engine.begin() as conn:
+                rule_id = conn.execute(
+                    self.report_rule_table.insert().values(
+                        demo=request.demo,
+                        created_at=now,
+                        disabled_at=None,
+                        payload={},
+                    )
+                ).inserted_primary_key[0]
+                saved = rule.model_copy(update={"id": rule_id})
+                conn.execute(
+                    self.report_rule_table.update()
+                    .where(self.report_rule_table.c.id == rule_id)
+                    .values(payload=saved.model_dump(mode="json"))
                 )
-            ).inserted_primary_key[0]
-            saved = rule.model_copy(update={"id": rule_id})
-            conn.execute(
-                self.report_rule_table.update()
-                .where(self.report_rule_table.c.id == rule_id)
-                .values(payload=saved.model_dump(mode="json"))
-            )
+        except IntegrityError as exc:
+            raise Conflict("已有相同的生效报告级项目规则，请先停用旧规则") from exc
         return saved
 
     def disable_report_rule(self, rule_id: int, request: ReportRuleDisableRequest) -> ReportRule:
@@ -723,26 +727,31 @@ class Store:
     def add_rule(self, rule: dict) -> ProjectRule:
         """写入一条人工批准的项目规则。同一术语已有生效规则时拒绝，须先停用旧规则"""
         table, key = self.rule_table, term_key(rule["term"])
-        with self.engine.begin() as conn:
-            active = conn.scalar(
-                select(table.c.id).where(
-                    table.c.term_key == key,
-                    table.c.demo == rule["demo"],
-                    table.c.disabled_at.is_(None),
+        try:
+            with self.engine.begin() as conn:
+                active = conn.scalar(
+                    select(table.c.id).where(
+                        table.c.term_key == key,
+                        table.c.demo == rule["demo"],
+                        table.c.disabled_at.is_(None),
+                    )
                 )
-            )
-            if active:
-                raise Conflict(f"该术语已有生效的项目规则 #{active}，请先停用")
-            now = datetime.now(UTC)
-            rule_id = conn.execute(
-                table.insert().values(term_key=key, demo=rule["demo"], approved_at=now, payload={})
-            ).inserted_primary_key[0]
-            saved = ProjectRule(id=rule_id, approvedAt=now, **rule)
-            conn.execute(
-                table.update()
-                .where(table.c.id == rule_id)
-                .values(payload=saved.model_dump(mode="json"))
-            )
+                if active:
+                    raise Conflict(f"该术语已有生效的项目规则 #{active}，请先停用")
+                now = datetime.now(UTC)
+                rule_id = conn.execute(
+                    table.insert().values(
+                        term_key=key, demo=rule["demo"], approved_at=now, payload={}
+                    )
+                ).inserted_primary_key[0]
+                saved = ProjectRule(id=rule_id, approvedAt=now, **rule)
+                conn.execute(
+                    table.update()
+                    .where(table.c.id == rule_id)
+                    .values(payload=saved.model_dump(mode="json"))
+                )
+        except IntegrityError as exc:
+            raise Conflict("该术语已有生效的项目规则，请先停用") from exc
         return saved
 
     def rules(self, demo: bool) -> list[ProjectRule]:

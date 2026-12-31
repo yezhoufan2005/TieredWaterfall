@@ -126,9 +126,6 @@ def _metadata_text(report: Report, settings: ModelSettings) -> str:
             parts.append(f"用途：{meta.purpose}")
         if meta.description:
             parts.append(f"报告说明：{meta.description[:800]}")
-    else:
-        if meta.period:
-            parts.append(f"时间范围：{meta.period}")
     return "；".join(parts)
 
 

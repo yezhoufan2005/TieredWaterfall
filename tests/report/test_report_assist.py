@@ -155,6 +155,7 @@ def test_outbound_preview_and_strict_mode(client):
     text = json.dumps(strict, ensure_ascii=False)
     assert "委托方保密说明内容" not in text
     assert "报告标题" not in strict["M"] and "编制单位" not in strict["M"]
+    assert "时间范围" not in strict["M"] and "2024年" not in strict["M"]
     assert "示例流域水资源公报" not in text
     assert len(strict["D1"]) < len(lenient["D1"])
     assert "STNM" not in text and len(strict["F1"]) > 0
