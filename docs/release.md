@@ -73,3 +73,7 @@ docker exec -i tw-offline /app/.venv/bin/python - --image-check --expect-offline
 ### v1.0.0 发布记录（2026-12-27）
 
 推送标签 `v1.0.0`（提交 `49c76b3`）后，发布工作流全部步骤成功：后端 Ruff、格式、pytest 与前端 lint、Vitest、构建通过；镜像归档、断网校验与 Release 发布完成。GitHub Release `v1.0.0` 含 `tiered-waterfall-v1.0.0-image.tar.gz`（77,374,237 字节）和 `SHA256SUMS`，Release API 返回的归档摘要与 `SHA256SUMS` 中的 `0d3d685c5067a297c86a2cc7d692ff1dabd12d33efdf631a81c6610c9b8c3bce` 一致。本机因当前网络到 GitHub 下载很慢，只通过 API 核对了摘要，未重新下载归档做第二次加载演练；制品的加载和断网冒烟已在工作流内完成。
+
+### v1.1.0 发布记录（2026-12-31）
+
+推送标签 `v1.1.0`（提交 `d5113b4`）后，发布工作流全部步骤成功：后端 Ruff、格式、pytest 与前端 lint、Vitest、构建通过；API 契约与生成类型同步校验通过；镜像归档、断网校验与 Release 发布完成。GitHub Release `v1.1.0` 含 `tiered-waterfall-v1.1.0-image.tar.gz`（100,403,358 字节，SHA-256 `44790f75f8d30258d2c8ae546cb2179780539a81e685fef5a77baf309caf1b6b`）和 `SHA256SUMS`，Release API 返回的归档摘要与校验文件一致。本版相对 v1.0.0 含产品化前端专题、报告级分类分级（M6）、拓展能力（M7.1–M7.8）、后端路由拆分与发布前全面审查修复（PR #55–#57）；发布前本机验证后端 pytest 162 项、前端 lint/Vitest 7 项/构建、隔离实例 Playwright 14 项通过、1 项按设置跳过（perf）。
