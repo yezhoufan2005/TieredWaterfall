@@ -322,7 +322,7 @@ def test_sync_report_subset_exports_reviews_without_body():
             )
             assert uploaded.status_code == 201, uploaded.text
             stored = client.app.state.store.get_report(report["id"])
-            task = client.app.state.store.get(stored.taskId)
+            task = client.app.state.store.get_task(stored.taskId)
             fingerprint = report_fingerprint(stored.metadata, task.rows, stored.documents)
             suggestion = ReportSuggestion(
                 basisVersion=stored.version,

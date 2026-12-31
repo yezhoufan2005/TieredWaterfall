@@ -50,7 +50,7 @@ def test_builtin_reference_rejects_unverified_descriptions(client):
 def test_review_survives_restart_and_rejects_old_version(tmp_path, monkeypatch):
     # 两次 make_app 指向同一临时库，用于验证重启后复核与旧版本拒绝
     with TestClient(make_app(tmp_path)) as client:
-        assert client.get("/api/tasks/latest").json() is None
+        assert client.get("/api/tasks").json() == []
         task = create(client, [field(3, "DEMO_IRR", "IRNM")], demo=True)
         assert task["rows"][0]["result"] is None
         url = f"/api/tasks/{task['id']}/rows/3/reviews"
@@ -61,7 +61,7 @@ def test_review_survives_restart_and_rejects_old_version(tmp_path, monkeypatch):
         saved = client.post(url, json=change).json()
         assert saved["status"] == "已复核" and saved["result"]["grade"] == 3
     with TestClient(make_app(tmp_path)) as client:
-        assert client.get("/api/tasks/latest").json()["rows"] == [saved]
+        assert client.get(f"/api/tasks/{task['id']}").json()["rows"] == [saved]
         assert client.post(url, json=change).status_code == 409
         revised = client.post(url, json={"version": 1, "term": "新术语", "reason": "修正"}).json()
         assert revised["result"] is None and len(revised["history"]) == 2
@@ -79,7 +79,7 @@ def test_input_isolation_and_duplicate_ids(client):
             client.post("/api/tasks", json={"name": "无效输入", "fields": fields}).status_code
             == 422
         )
-    assert client.get("/api/tasks/latest").json() is None
+    assert client.get("/api/tasks").json() == []
     assert len(create(client, [field(2), field(3)])["rows"]) == 2
 
 
@@ -159,8 +159,8 @@ def test_migration_keeps_existing_tasks(tmp_path):
             )
     engine.dispose()
     store = Store(path)
-    assert store.get(1).catalog == REFERENCES
-    summary = store.list(5)
+    assert store.get_task(1).catalog == REFERENCES
+    summary = store.list_tasks(5)
     assert [item.id for item in summary] == [2, 1] and summary[0].createdAt is None
     with store.engine.connect() as conn:
         assert len(conn.execute(store.catalogs.select()).all()) == 1

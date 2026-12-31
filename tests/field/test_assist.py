@@ -218,7 +218,7 @@ def test_term_review_thinking_only_affects_term_stage():
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
-    monkeypatch.setattr("backend.app.api.CATALOG", catalog())
+    monkeypatch.setattr("backend.app.routes.tasks.CATALOG", catalog())
     app = create_app(tmp_path / "tasks.db", model=False)
     script = Script(
         classify=[

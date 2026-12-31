@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentProps, type ReactNode } from 'react'
-import { Button, Input, Tooltip } from 'antd'
+import { Button, Input, Pagination, Tooltip } from 'antd'
 import { ChevronLeft, ChevronRight, CircleHelp, RotateCcw, Search, X } from 'lucide-react'
 import { formatElapsed } from '../lib/format'
 
@@ -109,4 +109,18 @@ export function Elapsed({ start, active }: { start?: string | null; active: bool
 // 状态标签：字段、报告与解析任务共用同一套文字与颜色语义
 export function StatusTag({ status, label }: { status: string; label?: string }) {
   return <span className="status" data-status={status}>{label ?? status}</span>
+}
+
+// 列表分页脚注：字段任务与报告任务列表共用条数提示与分页器
+export function ListFooter({ total, current, pageSize, changePage }: {
+  total: number
+  current: number
+  pageSize: number
+  changePage: (next: number, size: number) => void
+}) {
+  return <div className="catalog-tools list-footer">
+    <small>共 {total} 条</small>
+    <Pagination showSizeChanger pageSizeOptions={[10, 20, 50]} pageSize={pageSize} current={current}
+      total={total} onChange={changePage}/>
+  </div>
 }

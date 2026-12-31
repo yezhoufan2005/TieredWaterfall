@@ -47,8 +47,7 @@ test('导航可到达规则与模型评估，旧演示模式链接回到工作�
 test('功能开关关闭时隐藏对应入口但仍可访问已有数据', async ({ page }) => {
   await page.route('**/api/features', route => route.fulfill({
     json: {
-      batchProcessing: false, evaluationCenter: false, reportBatchCreate: false,
-      advancedAnalytics: false, darkMode: false, commandPalette: false, demoMode: false,
+      evaluationCenter: false, commandPalette: false,
     },
   }))
   await page.goto('/')
@@ -62,8 +61,7 @@ test('功能开关关闭时隐藏对应入口但仍可访问已有数据', async
 test('命令面板开关开启时可用快捷键跳转页面和任务', async ({ page, request }) => {
   await page.route('**/api/features', route => route.fulfill({
     json: {
-      batchProcessing: true, evaluationCenter: true, reportBatchCreate: false,
-      advancedAnalytics: false, darkMode: false, commandPalette: true, demoMode: true,
+      evaluationCenter: true, commandPalette: true,
     },
   }))
   const name = `命令面板任务 ${Date.now()}`

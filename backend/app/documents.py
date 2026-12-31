@@ -53,6 +53,13 @@ SUFFIX_KIND = {
 }
 
 
+def safe_filename(raw: str | None) -> str:
+    """上传文件名只保留路径末段并去掉控制字符，避免写入工作表时触发非法字符错误"""
+    name = Path(raw or "未命名").name[:256]
+    cleaned = "".join(ch for ch in name if ch >= " " and ch not in "\x7f\ufffe\uffff")
+    return cleaned.strip() or "未命名"
+
+
 class OcrPage(BaseModel):
     """单页或单张图片的 OCR 结果。引擎名称和问题随结果保留，供人工核对"""
 

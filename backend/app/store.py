@@ -180,7 +180,7 @@ class Store:
                     .values(status="已中断", payload=job.model_dump(mode="json"))
                 )
 
-    def create(self, name: str, fields: list[Metadata], catalog: Catalog) -> Task:
+    def create_task(self, name: str, fields: list[Metadata], catalog: Catalog) -> Task:
         if len({f.id for f in fields}) != len(fields):
             raise ValueError("来源序号重复")
         rows = [classify(field, catalog) for field in sorted(fields, key=lambda item: item.id)]
@@ -212,7 +212,7 @@ class Store:
             )
         return Task(id=task_id, name=name, catalog=catalog, rows=rows)
 
-    def delete(self, task_id: int) -> None:
+    def delete_task(self, task_id: int) -> None:
         """删除字段任务及其行记录、建议和模型运行记录；被报告任务引用时拒绝删除"""
         with self.engine.begin() as conn:
             exists = conn.scalar(select(self.tasks.c.id).where(self.tasks.c.id == task_id))
@@ -253,15 +253,12 @@ class Store:
                 conn.execute(table.delete().where(table.c.report_id == report_id))
             conn.execute(self.reports.delete().where(self.reports.c.id == report_id))
 
-    def get(self, task_id: int | None = None) -> Task | None:
+    def get_task(self, task_id: int) -> Task | None:
         query = (
             select(self.tasks.c.id, self.tasks.c.name, self.catalogs.c.payload.label("catalog"))
             .join(self.catalogs)
-            .order_by(self.tasks.c.id.desc())
-            .limit(1)
+            .where(self.tasks.c.id == task_id)
         )
-        if task_id is not None:
-            query = query.where(self.tasks.c.id == task_id)
         with self.engine.connect() as conn:
             task = conn.execute(query).mappings().first()
             if not task:
@@ -289,7 +286,7 @@ class Store:
         template_id: str | None = None,
     ) -> Report:
         """创建报告任务。冻结当前生效的报告级项目规则和报告类型模板，结论实时推导"""
-        task = self.get(task_id)
+        task = self.get_task(task_id)
         if task is None:
             raise LookupError("字段任务不存在")
         template = find_template(template_id, metadata.reportType)
@@ -401,7 +398,7 @@ class Store:
                 return None
             documents = self._documents(row.id, conn)
             parse_jobs = self._parse_jobs(row.id, conn)
-        task = self.get(row.task_id)
+        task = self.get_task(row.task_id)
         if task is None:
             return None
         return self._report_from_row(row, task, documents, parse_jobs)
@@ -427,7 +424,7 @@ class Store:
             )
         summaries = []
         for row in rows:
-            task = self.get(row.task_id)
+            task = self.get_task(row.task_id)
             if task is None:
                 continue
             report = self._report_from_row(
@@ -501,7 +498,7 @@ class Store:
                 raise LookupError
             if row.version != request.version:
                 raise Conflict
-            task = self.get(row.task_id)
+            task = self.get_task(row.task_id)
             if task is None:
                 raise LookupError
             metadata = ReportMetadata.model_validate(row.payload.get("metadata", {}))
@@ -791,7 +788,7 @@ class Store:
             for c in found
         ]
 
-    def list(self, limit: int) -> list[TaskSummary]:
+    def list_tasks(self, limit: int) -> list[TaskSummary]:
         """最近的任务及各状态行数，供重新打开历史任务"""
         tasks, records = self.tasks, self.records
         status = func.json_extract(records.c.payload, "$.status")
@@ -827,7 +824,7 @@ class Store:
             for task in recent
         ]
 
-    def review(
+    def review_record(
         self,
         task_id: int,
         source_row: int,

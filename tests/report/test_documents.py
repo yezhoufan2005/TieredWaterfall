@@ -7,8 +7,8 @@ from zipfile import ZipFile
 from fastapi.testclient import TestClient
 from openpyxl import Workbook
 
-from backend.app.api import create_app, safe_filename
-from backend.app.documents import OcrPage, parse_document
+from backend.app.api import create_app
+from backend.app.documents import OcrPage, parse_document, safe_filename
 
 
 def test_safe_filename_strips_path_and_control_characters():

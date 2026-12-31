@@ -59,7 +59,7 @@ class Runner:
         """发起批量运行。rows 为空时处理全部待确认和待复核行；retry 时重做已有建议"""
         if self.config is None:
             raise ValueError("未配置模型服务，请在本机 .env 中设置 TW_MODEL_* 三项")
-        task = self.store.get(task_id)
+        task = self.store.get_task(task_id)
         if task is None:
             raise LookupError
         settings = self.store.model_settings()
