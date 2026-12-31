@@ -669,9 +669,9 @@ frontend/src/
 
 ### 9.3 功能开关与扩展性
 
-- 后端提供统一能力配置，优先通过环境变量或本地配置文件控制，例如 `TW_FEATURE_BATCH_PROCESSING`、`TW_FEATURE_EVALUATION_CENTER`、`TW_FEATURE_REPORT_BATCH_CREATE`、`TW_FEATURE_ADVANCED_ANALYTICS`、`TW_FEATURE_DARK_MODE`、`TW_FEATURE_COMMAND_PALETTE`
+- 后端提供统一能力配置，优先通过环境变量或本地配置文件控制，当前为 `TW_FEATURE_EVALUATION_CENTER`、`TW_FEATURE_COMMAND_PALETTE`
 - 提供 `GET /api/features` 返回功能开关和默认值；前端通过统一 `useFeatures` 读取，关闭时隐藏入口或展示降级说明，不在组件中散落判断
-- 默认值：批量处理、评估展示开启；报告批量创建、高级分析、深色模式、命令面板默认关闭；`demoMode` 字段保留兼容，当前无独立演示页面入口
+- 默认值：评估展示开启；命令面板默认关闭。其余未使用开关已移除，新增能力再按需补充
 - 开关可用同名环境变量或仓库根目录 `.env` 配置
 - 开关只控制产品入口和展示，不改变已有数据、规则结论和导出格式；关闭功能时已产生的数据仍可只读查看
 - 新功能遵循“接口边界 + 独立模块 + 测试 + 开关”的接入方式，避免把实验性能力直接耦合到主流程

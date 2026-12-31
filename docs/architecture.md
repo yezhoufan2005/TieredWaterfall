@@ -12,7 +12,7 @@ flowchart LR
     UI[React 工作台<br/>导入预览 · 字段清单 · 详情 · 复核 · 模型面板 · 标准检索 · 演示引导 · 报告工作台]
   end
   subgraph 后端[FastAPI 后端]
-    API[api.py<br/>HTTP 接口与请求校验]
+    API[api.py 与 routes/<br/>HTTP 接口与请求校验]
     DOM[domain.py<br/>术语 · 候选 · 状态 · 复核重算]
     CAT[catalog.py<br/>内置参考 · 字段定位 · 规则匹配]
     STORE[store.py<br/>SQLite · 目录快照 · 乐观并发]
@@ -55,7 +55,7 @@ flowchart LR
 ```
 
 - 前端：React 19、TypeScript 严格模式、Vite 7、Ant Design 6、lucide-react 图标、openapi-fetch 客户端、PapaParse 解析 CSV。页面只通过 `src/api.ts` 调用生成的类型客户端。
-- 后端：FastAPI、Pydantic 2、SQLAlchemy 2、Alembic、openpyxl/xlrd 处理工作簿。
+- 后端：FastAPI、Pydantic 2、SQLAlchemy 2、Alembic、openpyxl/xlrd 处理工作簿。HTTP 层拆为 `api.py`（应用工厂、静态回落、生命周期）与 `routes/` 下按领域分组的 `system`、`tasks`、`reports`、`rules`、`model`；功能开关在 `features.py`，本地评估摘要读取在 `evaluation.py`
 - 存储：SQLite 默认 `.local/tasks.sqlite3`，容器内挂载 `/data` 卷。
 - 离线边界：领域逻辑不依赖 HTTP、存储或模型 SDK；文件、存储和模型通过窄接口接入。
 - 报告级规则位于 [reporting.py](../backend/app/reporting.py)，以字段级结果为输入，只做确定性聚合、场景修正和证据生成，不重复判定字段；报告结论按字段任务实时推导，字段或上下文变化后原报告复核失效。报告创建时冻结报告级项目规则快照，之后新增或停用规则不影响已建报告；`GET /api/reports/{id}/rule-diff` 只读比较冻结快照与当前活跃规则并按当前规则预评估，`POST /api/report-rules/preview` 只读评估候选规则对同演示/真实分区现有报告的命中与冲突，均不修改快照、复核历史或版本号；R6 多条规则冲突细分为“提级冲突”“转复核冲突”，说明规则标为“说明规则”。报告类型模板位于 [report_templates.py](../backend/app/report_templates.py)，只提供元数据、上下文、章节和表格缺失项提示，随报告冻结快照和版本，不替代规则、不自动补齐。报告原文解析位于 [documents.py](../backend/app/documents.py)，解析结果保留页码、章节、表格和来源位置，不保存原文件；后台解析队列位于 [report_parse.py](../backend/app/report_parse.py)，支持排队/解析中/已完成/失败/已中断状态、并发限制、超时和重试，服务重启时未完成任务标记为已中断；报告模型辅助位于 [report_assist.py](../backend/app/report_assist.py)，只从已解析内容抽取候选并校验引用，人工采纳后才写入元数据并由规则重新推导；可选本地视觉模型适配位于 [vision.py](../backend/app/vision.py)，仅对图片生成 `origin=视觉` 的待核对描述，严格模式在解析和外发阶段都跳过视觉内容
@@ -133,7 +133,7 @@ Alembic 迁移位于 [backend/migrations/versions/](../backend/migrations/versio
 | 分组 | 接口 |
 |---|---|
 | 健康与预览 | `GET /api/health`、`GET /api/features`、`GET /api/catalog`、`GET /api/evaluation`、`POST /api/preview`、`GET /api/tendencies` |
-| 任务与记录 | `POST /api/tasks`、`GET /api/tasks`、`GET /api/tasks/latest`、`GET /api/tasks/{id}`、`DELETE /api/tasks/{id}` |
+| 任务与记录 | `POST /api/tasks`、`GET /api/tasks`、`GET /api/tasks/{id}`、`DELETE /api/tasks/{id}` |
 | 复核与术语 | `POST /api/tasks/{id}/rows/{row}/reviews`、`POST /api/tasks/{id}/reviews/batch` |
 | 项目规则 | `GET /api/rules`、`POST /api/tasks/{id}/rows/{row}/rules`、`POST /api/rules/{rule}/disable` |
 | 模型建议 | `GET /api/model`、`PUT /api/model/settings`、`PUT /api/model/config`、`GET/POST/DELETE /api/tasks/{id}/model`、`GET /api/tasks/{id}/model/usage`、`POST /api/tasks/{id}/rows/{row}/adopt`、`POST /api/tasks/{id}/adopt`、`GET /api/tasks/{id}/rows/{row}/calls`、`GET /api/tasks/{id}/rows/{row}/outbound` |

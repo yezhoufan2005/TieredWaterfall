@@ -8,15 +8,7 @@ from tests.conftest import make_app
 
 def test_feature_defaults(client):
     features = client.get("/api/features").json()
-    assert features == {
-        "batchProcessing": True,
-        "evaluationCenter": True,
-        "reportBatchCreate": False,
-        "advancedAnalytics": False,
-        "darkMode": False,
-        "commandPalette": False,
-        "demoMode": True,
-    }
+    assert features == {"evaluationCenter": True, "commandPalette": False}
 
 
 @pytest.mark.parametrize(
@@ -34,8 +26,8 @@ def test_feature_defaults(client):
     ],
 )
 def test_feature_environment_override(client, monkeypatch, raw, expected):
-    monkeypatch.setenv("TW_FEATURE_BATCH_PROCESSING", raw)
-    assert client.get("/api/features").json()["batchProcessing"] is expected
+    monkeypatch.setenv("TW_FEATURE_EVALUATION_CENTER", raw)
+    assert client.get("/api/features").json()["evaluationCenter"] is expected
 
 
 def test_feature_reads_dotenv_fallback(tmp_path, monkeypatch):
@@ -43,16 +35,16 @@ def test_feature_reads_dotenv_fallback(tmp_path, monkeypatch):
     env.write_text(
         "TW_FEATURE_COMMAND_PALETTE=1\nTW_FEATURE_EVALUATION_CENTER=0\n", encoding="utf-8"
     )
-    from backend.app import api
+    from backend.app import features as feature_flags
 
     monkeypatch.delenv("TW_FEATURE_COMMAND_PALETTE", raising=False)
     monkeypatch.delenv("TW_FEATURE_EVALUATION_CENTER", raising=False)
-    original = api.env_file_values
+    original = feature_flags.env_file_values
     try:
-        api.env_file_values = lambda path=None: original(env)
-        features = api.load_features()
+        feature_flags.env_file_values = lambda path=None: original(env)
+        features = feature_flags.load_features()
     finally:
-        api.env_file_values = original
+        feature_flags.env_file_values = original
     assert features.commandPalette is True
     assert features.evaluationCenter is False
 

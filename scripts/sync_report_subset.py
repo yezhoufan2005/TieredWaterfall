@@ -146,7 +146,7 @@ def build_subset(
         report = store.get_report(summary.id)
         if report is None:
             continue
-        task = store.get(report.taskId)
+        task = store.get_task(report.taskId)
         if task is None:
             continue
         if not report.history:
