@@ -1,6 +1,7 @@
 """报告任务路由：创建、复核、元数据、文档解析、模型候选与导出"""
 
 import io
+import threading
 from pathlib import Path
 from typing import Literal
 from zipfile import ZipFile, ZipInfo
@@ -13,7 +14,6 @@ from ..documents import (
     MAX_DOCUMENT_BYTES,
     SUFFIX_KIND,
     ParseJob,
-    parse_document,
     safe_filename,
 )
 from ..domain import Metadata, Required
@@ -30,6 +30,7 @@ from ..report_assist import (
     report_evidence,
     suggest_report,
 )
+from ..report_parse import parse_with_timeout
 from ..report_templates import REPORT_TEMPLATES, find_template
 from ..reporting import (
     Report,
@@ -279,11 +280,13 @@ def upload_report_document(
         response.status_code = 202
         return report_or_404(request, report_id)
     report_or_404(request, report_id)
-    document = parse_document(
+    document = parse_with_timeout(
         filename,
         content,
+        SUFFIX_KIND[suffix],
         request.app.state.ocr,
         vision_for(store(request), report_id, request.app.state.vision),
+        request.app.state.parse_timeout,
     )
     try:
         return store(request).add_report_document(report_id, document)[0]
@@ -332,9 +335,29 @@ def report_model(request: Request, report_id: int) -> ReportModelState:
     return report_model_state(request, report_id)
 
 
+# 同一报告的模型生成互斥，避免重复点击并发调用并相互覆盖建议
+_report_model_locks: dict[int, threading.Lock] = {}
+_report_model_locks_guard = threading.Lock()
+
+
+def _report_model_lock(report_id: int) -> threading.Lock:
+    with _report_model_locks_guard:
+        return _report_model_locks.setdefault(report_id, threading.Lock())
+
+
 @router.post("/api/reports/{report_id}/model")
 def generate_report_model(request: Request, report_id: int) -> ReportModelState:
     """从已解析报告章节和表格抽取候选，保存调用记录和建议，不修改报告级别"""
+    lock = _report_model_lock(report_id)
+    if not lock.acquire(blocking=False):
+        raise HTTPException(409, "该报告正在生成模型建议，请稍候")
+    try:
+        return _generate_report_model(request, report_id)
+    finally:
+        lock.release()
+
+
+def _generate_report_model(request: Request, report_id: int) -> ReportModelState:
     report = report_or_404(request, report_id)
     task = task_for_report(request, report)
     config = request.app.state.runner.config

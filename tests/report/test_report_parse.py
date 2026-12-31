@@ -194,3 +194,51 @@ def test_interrupted_jobs_are_marked_and_can_be_retried_with_upload(tmp_path):
         assert done["filename"] == "manifest.json"
         assert done["documentStatus"] == "已解析"
         assert report["documents"][0]["status"] == "已解析"
+
+
+def test_sync_upload_applies_parse_timeout(tmp_path):
+    def slow_ocr(filename: str, content: bytes, page: int | None) -> OcrPage:
+        time.sleep(1.5)
+        return OcrPage(text="转写文本", engine="假引擎")
+
+    app = create_app(tmp_path / "tasks.db", model=False, ocr=slow_ocr, parse_timeout=1)
+    with TestClient(app) as client:
+        report = create_report(client)
+        uploaded = client.post(
+            f"/api/reports/{report['id']}/documents",
+            files={"file": ("page.jpg", b"fake-jpg", "image/jpeg")},
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        document = uploaded.json()["documents"][0]
+        assert document["status"] == "解析失败"
+        assert any("超时" in issue for issue in document["issues"])
+
+
+def test_queue_limits_concurrent_parsing(tmp_path):
+    state = {"active": 0, "peak": 0}
+    lock = Lock()
+
+    def ocr(filename: str, content: bytes, page: int | None) -> OcrPage:
+        with lock:
+            state["active"] += 1
+            state["peak"] = max(state["peak"], state["active"])
+        time.sleep(0.2)
+        with lock:
+            state["active"] -= 1
+        return OcrPage(text="转写文本", engine="假引擎")
+
+    app = create_app(tmp_path / "tasks.db", model=False, ocr=ocr, parse_workers=1)
+    with TestClient(app) as client:
+        report = create_report(client)
+        jobs = []
+        for index in range(2):
+            uploaded = client.post(
+                f"/api/reports/{report['id']}/documents",
+                params={"background": "true"},
+                files={"file": (f"page-{index}.jpg", b"fake-jpg", "image/jpeg")},
+            )
+            assert uploaded.status_code == 202, uploaded.text
+            jobs.append(uploaded.json()["parseJobs"][0]["id"])
+        for job_id in jobs:
+            wait_job(client, report["id"], job_id, {"已完成", "部分解析"})
+        assert state["peak"] == 1

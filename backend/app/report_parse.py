@@ -9,9 +9,45 @@ from concurrent.futures import ThreadPoolExecutor
 from concurrent.futures import TimeoutError as FutureTimeoutError
 from datetime import UTC, datetime
 
-from .documents import DocumentKind, OcrEngine, ParseJob, VisionEngine, parse_document
+from .documents import (
+    DocumentKind,
+    OcrEngine,
+    ParseJob,
+    ReportDocument,
+    VisionEngine,
+    parse_document,
+)
 from .store import Conflict, Store
 from .vision import vision_for
+
+# 失败或中断任务的原文件用于重试，按最近保留数量和总字节上限淘汰最旧的记录
+MAX_RETAINED_JOBS = 20
+MAX_RETAINED_BYTES = 128 * 1024 * 1024
+
+
+def parse_with_timeout(
+    filename: str,
+    content: bytes,
+    kind: DocumentKind,
+    ocr: OcrEngine | None,
+    vision: VisionEngine | None,
+    timeout: int,
+) -> ReportDocument:
+    """同步上传解析同样受超时约束，超时返回解析失败文档而不是阻塞请求"""
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="parse-sync")
+    future = executor.submit(parse_document, filename, content, ocr, vision)
+    try:
+        return future.result(timeout=timeout)
+    except FutureTimeoutError:
+        future.cancel()
+        document = ReportDocument(
+            filename=filename, kind=kind, status="解析失败", method="解析超时"
+        )
+        document.issues.append(f"解析超时（超过 {timeout} 秒），可重试或重新上传")
+        document.createdAt = datetime.now(UTC)
+        return document
+    finally:
+        executor.shutdown(wait=False, cancel_futures=True)
 
 
 class ParseQueue:
@@ -28,13 +64,28 @@ class ParseQueue:
         self.vision = vision
         self.timeout_seconds = timeout_seconds
         self._executor = ThreadPoolExecutor(max_workers=max_workers, thread_name_prefix="parse")
+        # 限制同时进入“解析中”的任务数，其余保持“排队中”
+        self._slots = threading.Semaphore(max_workers)
+        self._closed = False
         # 仅保存尚未成功解析或可重试的原文件，成功或进程退出后清除
         self._contents: dict[int, bytes] = {}
         self._lock = threading.Lock()
 
+    def _remember(self, job_id: int, content: bytes) -> None:
+        self._contents.pop(job_id, None)
+        self._contents[job_id] = content
+        while len(self._contents) > 1 and (
+            len(self._contents) > MAX_RETAINED_JOBS
+            or sum(len(item) for item in self._contents.values()) > MAX_RETAINED_BYTES
+        ):
+            oldest = next(iter(self._contents))
+            if oldest == job_id:
+                break
+            self._contents.pop(oldest, None)
+
     def submit(self, job: ParseJob, content: bytes) -> ParseJob:
         with self._lock:
-            self._contents[job.id] = content
+            self._remember(job.id, content)
         self._schedule(job.id, job.filename, content, job.timeoutSeconds or self.timeout_seconds)
         return self.store.get_parse_job(job.id) or job
 
@@ -67,7 +118,7 @@ class ParseQueue:
                 or job
             )
         with self._lock:
-            self._contents[job_id] = content
+            self._remember(job_id, content)
         scheduled = self._schedule(
             job.id, job.filename, content, job.timeoutSeconds or self.timeout_seconds
         )
@@ -76,11 +127,14 @@ class ParseQueue:
         return self.store.get_parse_job(job_id) or job
 
     def shutdown(self) -> None:
+        self._closed = True
         self._executor.shutdown(wait=False, cancel_futures=True)
         with self._lock:
             self._contents.clear()
 
     def _schedule(self, job_id: int, filename: str, content: bytes, timeout: int) -> bool:
+        if self._closed:
+            return False
         current = self.store.get_parse_job(job_id)
         if current is None:
             return False
@@ -109,7 +163,23 @@ class ParseQueue:
         thread.start()
         return True
 
+    def _acquire_slot(self) -> bool:
+        while not self._closed:
+            if self._slots.acquire(timeout=0.1):
+                return True
+        return False
+
     def _run(self, job_id: int, filename: str, content: bytes, timeout: int, attempt: int) -> None:
+        if not self._acquire_slot():
+            return
+        try:
+            self._parse(job_id, filename, content, timeout, attempt)
+        finally:
+            self._slots.release()
+
+    def _parse(
+        self, job_id: int, filename: str, content: bytes, timeout: int, attempt: int
+    ) -> None:
         started = datetime.now(UTC)
         current = self.store.update_parse_job(
             job_id,
