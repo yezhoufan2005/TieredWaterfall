@@ -36,6 +36,12 @@ test('报告列表支持筛选与多选', async ({ page, request }) => {
   await expect(page.getByText('没有符合条件的报告')).toBeVisible()
   await page.getByRole('button', { name: '清除筛选' }).click()
   await expect(table).toContainText(`${prefix}甲`)
+
+  // 表头与表体合并为单一表格，行可键盘聚焦并用回车进入报告
+  const row = table.locator('tbody tr', { hasText: `${prefix}甲` })
+  await row.focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/\/reports\/\d+$/)
 })
 
 test('标准与规则中心可查看报告规则和版本差异，模型与评估中心展示评估摘要', async ({ page, request }) => {

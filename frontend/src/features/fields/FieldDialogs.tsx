@@ -299,19 +299,12 @@ export function RuleCatalog({ catalog, hideVersion, global }: {catalog: Task['ca
     {project ? <ProjectRules catalog={catalog} all={global}/> : <>
     {references && <p className="notice">附录 A 为最低参考，不是字段最终定级。附录 B 要素和重要性条件供核验，不凭名称自动认定</p>}
     <div className="preview split-table" key={`${view}-${page}-${query}`}>
-      <div className="table-head">
-        <table aria-label={`${view}表头`}>
-          <colgroup><col/><col/><col/><col/></colgroup>
-          <thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
-        </table>
-      </div>
-      <div className="table-body">
-        <table aria-label={view}>
-          <colgroup><col/><col/><col/><col/></colgroup>
-          <tbody>{matches.slice((page - 1) * size, page * size).map(row =>
-            <tr key={row.join('|')}>{row.map((v, i) => <td key={headers[i]}>{v}</td>)}</tr>)}</tbody>
-        </table>
-      </div>
+      <table aria-label={view}>
+        <colgroup><col/><col/><col/><col/></colgroup>
+        <thead><tr>{headers.map(h => <th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{matches.slice((page - 1) * size, page * size).map(row =>
+          <tr key={row.join('|')}>{row.map((v, i) => <td key={headers[i]}>{v}</td>)}</tr>)}</tbody>
+      </table>
       {!matches.length && <EmptyState icon={<FileSpreadsheet size={28}/>} title={entries.length ? '没有符合条件的条目' : references ? '当前任务没有加载经过校对的 SL/T 864 参考项' : '当前任务未加载对应目录'}
         action={entries.length && query ? <Button onClick={() => { setQuery(''); setPage(1) }}>清除筛选</Button> : undefined}/>}
     </div>
