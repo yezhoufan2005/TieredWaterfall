@@ -654,8 +654,14 @@ def _parse_csv(filename: str, content: bytes) -> ReportDocument:
     document = ReportDocument(
         filename=filename, kind="csv", status="已解析", method="CSV 结构化清单"
     )
+    rows: list[list[str]] = []
     try:
-        rows = list(csv.reader(StringIO(content.decode("utf-8-sig", errors="replace"))))
+        reader = csv.reader(StringIO(content.decode("utf-8-sig", errors="replace")))
+        for row in reader:
+            if len(rows) > MAX_TABLE_ROWS:
+                _add_issue(document, f"CSV 超过 {MAX_TABLE_ROWS} 行，已截断")
+                break
+            rows.append(row)
     except csv.Error as exc:
         document.status = "解析失败"
         document.issues.append(f"CSV 解析失败：{exc}")

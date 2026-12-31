@@ -26,8 +26,10 @@ export function ReportsPage() {
     return Number.isInteger(value) && value > 0 ? value : undefined
   })
   const closeCreate = () => {
+    if (busy) return
     setDialog(undefined)
-    if (presetTask !== undefined) history.replaceState(null, '', '/reports')
+    // 清理 ?create=1 或旧链接 ?task= 参数，避免关闭弹窗后刷新再次弹出
+    if (location.search) history.replaceState(null, '', '/reports')
   }
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('全部状态')
   const [typeFilter, setTypeFilter] = useState('全部类型')

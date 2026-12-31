@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Button, message } from 'antd'
 import { Bot, Download, FileText, Lightbulb } from 'lucide-react'
 import { AppShell } from '../app/AppShell'
@@ -24,14 +24,34 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
   const [dialog, setDialog] = useState<ReportDialog>()
   const [ruleDiff, setRuleDiff] = useState<RuleDiffState>()
   const [guide, setGuide] = useState<number | null>(() => {
-    const step = new URLSearchParams(location.search).get('guide')
-    return step === null ? null : Math.min(reportGuideSteps.length - 1, Math.max(0, Number(step) || 0))
+    const raw = new URLSearchParams(location.search).get('guide')
+    if (raw === null) return null
+    const step = Number(raw)
+    return Number.isInteger(step) ? Math.min(reportGuideSteps.length - 1, Math.max(0, step)) : null
   })
   const [toast, context] = message.useMessage()
+  // 本地复核/采纳/上传后递增；轮询或刷新拉回的旧数据不覆盖刚做的修改
+  const localSeq = useRef(0)
+  function applyReport(next: Report) {
+    localSeq.current += 1
+    setReport(next)
+  }
 
   function reload() {
-    getReport(reportId).then(value => { setError(''); setReport(value) }).catch(e => setError(e instanceof Error ? e.message : '报告加载失败'))
+    const seq = localSeq.current
+    getReport(reportId).then(value => {
+      if (localSeq.current !== seq) return
+      setError('')
+      setReport(value)
+    }).catch(e => {
+      const text = e instanceof Error ? e.message : '报告加载失败'
+      // 已有内容时只提示，不把页面替换为错误页
+      if (reportRef.current) toast.error(text)
+      else setError(text)
+    })
   }
+  const reportRef = useRef<Report | undefined>(undefined)
+  useEffect(() => { reportRef.current = report }, [report])
   useRefresh(reload)
   useEffect(() => {
     let cancelled = false
@@ -62,12 +82,16 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
   useEffect(() => {
     if (!report || !parsing) return
     let cancelled = false
-    const timer = setInterval(async () => {
+    let timer: ReturnType<typeof setTimeout>
+    // 上一次请求完成后再安排下一次，避免慢响应时请求堆叠
+    const poll = async () => {
+      const seq = localSeq.current
       try {
         const next = await getReport(report.id)
         if (cancelled) return
-        setReport(current => current?.id === next.id ? next : current)
         const active = (next.parseJobs ?? []).some(job => job.status === '排队中' || job.status === '解析中')
+        // 解析完成会推进报告版本和结论；请求期间本地若有复核/采纳则跳过本次，避免覆盖
+        if (localSeq.current === seq) setReport(current => current?.id === next.id ? next : current)
         if (!active) {
           const latest = (next.parseJobs ?? []).slice(0, 5)
           const failed = latest.filter(job => job.status === '已中断' || job.status === '失败')
@@ -77,8 +101,10 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
       } catch {
         // 轮询失败时保留当前状态，下一次继续刷新
       }
-    }, 1000)
-    return () => { cancelled = true; clearInterval(timer) }
+      if (!cancelled) timer = setTimeout(poll, 1000)
+    }
+    timer = setTimeout(poll, 1000)
+    return () => { cancelled = true; clearTimeout(timer) }
   }, [report?.id, parsing]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function uploadDocument(file: File | undefined) {
@@ -86,7 +112,7 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
     setUploading(true)
     try {
       const updated = await uploadReportDocument(report.id, file)
-      setReport(updated)
+      applyReport(updated)
       toast.success('报告文件已加入后台解析，可离开页面继续操作')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '报告文件解析失败')
@@ -100,7 +126,7 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
     setBusy(true)
     try {
       const updated = await retryReportParseJob(report.id, jobId)
-      setReport(updated)
+      applyReport(updated)
       toast.success('解析任务已重新加入后台执行')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : '重试解析失败')
@@ -159,7 +185,7 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
     {dialog === 'context' && <ContextDialog report={report} busy={busy}
       close={() => setDialog(undefined)} save={meta => submit(async () => {
         const updated = await updateReportMetadata(report.id, { version: report.version, metadata: meta })
-        setReport(updated)
+        applyReport(updated)
         toast.success('报告上下文已更新，结论已重新推导')
       })}/>}
     {dialog === 'assist' && <ReportAssistDialog report={report} busy={busy}
@@ -167,7 +193,7 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
         setBusy(true)
         try {
           const updated = await adoptReportCandidate(report.id, { version: report.version, candidateIndex, reason })
-          setReport(updated)
+          applyReport(updated)
           toast.success('已采纳模型候选，结论已重新推导')
         } finally {
           setBusy(false)
@@ -178,7 +204,7 @@ export function ReportWorkbenchPage({ reportId }: { reportId: number }) {
         const updated = await reviewReport(report.id, {
           version: report.version, decision, path, grade, reviewer, reason,
         })
-        setReport(updated)
+        applyReport(updated)
         toast.success(decision === '转复核' ? '已转待复核' : '已保存报告级复核')
       })}/>}
   </AppShell>

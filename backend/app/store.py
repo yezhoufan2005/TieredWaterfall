@@ -568,9 +568,14 @@ class Store:
         return ParseJob.model_validate(payload) if payload else None
 
     def update_parse_job(
-        self, job_id: int, expected: str | None = None, **changes
+        self,
+        job_id: int,
+        expected: str | None = None,
+        expected_attempts: int | None = None,
+        **changes,
     ) -> ParseJob | None:
-        """更新后台任务状态。指定 expected 时仅在当前状态匹配时更新，避免超时与迟到结果互相覆盖"""
+        """更新后台任务状态。给 expected/expected_attempts 时以条件 UPDATE 原子提交，
+        只有当前状态和尝试次数均匹配才写入，避免超时、重试与迟到结果互相覆盖"""
         table = self.report_parse_job_table
         with self.engine.begin() as conn:
             row = (
@@ -580,18 +585,29 @@ class Store:
             )
             if not row:
                 return None
+            current = ParseJob.model_validate(row.payload)
             if expected is not None and row.status != expected:
                 return None
-            job = ParseJob.model_validate(row.payload).model_copy(update=changes)
-            conn.execute(
+            if expected_attempts is not None and current.attempts != expected_attempts:
+                return None
+            job = current.model_copy(update=changes)
+            result = conn.execute(
                 table.update()
-                .where(table.c.id == job_id)
+                .where(
+                    table.c.id == job_id,
+                    table.c.status == row.status,
+                    table.c.payload == row.payload,
+                )
                 .values(status=job.status, payload=job.model_dump(mode="json"))
             )
+            if not result.rowcount:
+                return None
         return job
 
-    def add_report_document(self, report_id: int, document: ReportDocument) -> Report:
-        """保存解析后的报告文档，并推进报告版本以使旧复核失效"""
+    def add_report_document(
+        self, report_id: int, document: ReportDocument
+    ) -> tuple[Report, ReportDocument]:
+        """保存解析后的报告文档，并推进报告版本以使旧复核失效，返回报告和写入后的文档"""
         with self.engine.begin() as conn:
             row = (
                 conn.execute(select(self.reports.c.version).where(self.reports.c.id == report_id))
@@ -621,7 +637,7 @@ class Store:
                 .where(self.reports.c.id == report_id)
                 .values(version=self.reports.c.version + 1)
             )
-        return self._require_report(report_id)
+        return self._require_report(report_id), saved
 
     def report_rules(self, demo: bool) -> list[ReportRule]:
         with self.engine.connect() as conn:
@@ -1004,16 +1020,17 @@ class Store:
             return total + conn.scalar(report_query)
 
     def create_run(self, state: dict) -> RunState:
+        """运行记录一次写入完整 payload，避免中途退出留下无法校验的空记录"""
         now = datetime.now(UTC)
+        run = RunState(id=0, createdAt=now, **state)
+        payload = run.model_dump(mode="json")
         with self.engine.begin() as conn:
             run_id = conn.execute(
                 self.runs.insert().values(
-                    task_id=state["taskId"], created_at=now, status=state["status"], payload={}
+                    task_id=state["taskId"], created_at=now, status=state["status"], payload=payload
                 )
             ).inserted_primary_key[0]
-        run = RunState(id=run_id, createdAt=now, **state)
-        self.save_run(run)
-        return run
+        return run.model_copy(update={"id": run_id})
 
     def save_run(self, run: RunState) -> None:
         with self.engine.begin() as conn:

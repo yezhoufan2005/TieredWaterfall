@@ -6,6 +6,7 @@ import {
   type Report, type ReportMetadata, type ReportTemplate, type TaskSummary,
 } from '../../lib/api'
 import { dialogGuard, DialogActions } from '../../components/dialog'
+import { downloadUrl } from '../../lib/csv'
 import { samples } from '../../lib/samples'
 import { FieldLabel, HelpTip, Required } from '../../components/ui'
 import { emptyMeta, MetadataForm } from './shared'
@@ -157,12 +158,7 @@ type ExportPart = 'all' | 'conclusion' | 'fields'
 export function ExportReportDialog({ report, close }: { report: Report; close: () => void }) {
   const [part, setPart] = useState<ExportPart>('all')
   function exportNow() {
-    const link = document.createElement('a')
-    link.href = reportExportUrl(report.id, part)
-    link.download = ''
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
+    downloadUrl(reportExportUrl(report.id, part))
     close()
   }
   return <Modal centered open title="导出报告" width={520} onCancel={close}

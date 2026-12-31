@@ -54,7 +54,7 @@ flowchart LR
   API -.启动时读取.-> CATFILE
 ```
 
-- 前端：React 19、TypeScript 严格模式、Vite 7、Ant Design 6、lucide-react 图标、openapi-fetch 客户端、PapaParse 解析 CSV。页面只通过 `src/api.ts` 调用生成的类型客户端。
+- 前端：React 19、TypeScript 严格模式、Vite 7、Ant Design 6、lucide-react 图标、openapi-fetch 客户端、PapaParse 解析 CSV。页面只通过 `src/lib/api.ts` 调用生成的类型客户端。
 - 后端：FastAPI、Pydantic 2、SQLAlchemy 2、Alembic、openpyxl/xlrd 处理工作簿。HTTP 层拆为 `api.py`（应用工厂、静态回落、生命周期）与 `routes/` 下按领域分组的 `system`、`tasks`、`reports`、`rules`、`model`；功能开关在 `features.py`，本地评估摘要读取在 `evaluation.py`
 - 存储：SQLite 默认 `.local/tasks.sqlite3`，容器内挂载 `/data` 卷。
 - 离线边界：领域逻辑不依赖 HTTP、存储或模型 SDK；文件、存储和模型通过窄接口接入。

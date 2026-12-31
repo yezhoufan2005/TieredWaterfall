@@ -37,24 +37,30 @@ export function ImportDialog({ close, load, busy, initialSample }: Closable & {
     setError('')
   }
 
+  // 连续选择文件时只采用最后一次读取结果
+  const readSeq = useRef(0)
   async function read(file: File) {
+    const seq = ++readSeq.current
     setReading(true)
     setError('')
     try {
       if (/\.xlsx?$/i.test(file.name)) {
         if (file.size > 5 * 1024 * 1024) throw new Error('工作簿超过 5 MB')
         const result = await previewExcel(file)
+        if (seq !== readSeq.current) return
         setPreview({ ...result, name: `${file.name} · ${result.sheet}` })
       } else {
         if (!/\.csv$/i.test(file.name) || file.size > 1024 * 1024) {
           throw new Error('请选择 XLS、XLSX 或不超过 1 MB 的 UTF-8 CSV 文件')
         }
-        setPreview({ ...parseInput(await file.text()), name: file.name })
+        const parsed = parseInput(await file.text())
+        if (seq !== readSeq.current) return
+        setPreview({ ...parsed, name: file.name })
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : '无法读取文件')
+      if (seq === readSeq.current) setError(e instanceof Error ? e.message : '无法读取文件')
     } finally {
-      setReading(false)
+      if (seq === readSeq.current) setReading(false)
     }
   }
 
@@ -190,8 +196,11 @@ function ProjectRules({ catalog, all }: { catalog: Task['catalog']; all?: boolea
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   useEffect(() => {
+    let cancelled = false
     const request = all ? Promise.all([listRules(false), listRules(true)]).then(([real, demoRules]) => [...real, ...demoRules]) : listRules(demo)
-    request.then(setRules).catch(e => setError(e.message))
+    request.then(items => { if (!cancelled) { setError(''); setRules(items) } })
+      .catch(e => { if (!cancelled) setError(e instanceof Error ? e.message : '规则加载失败') })
+    return () => { cancelled = true }
   }, [all, demo])
   // 快照中的候选来源写有规则编号，与后端 ProjectRule.candidate 一致
   const inTask = new Set(Object.values(catalog.projectRules ?? {}).map(c => c.source.match(/^项目扩展规则 #(\d+) /)?.[1]))
@@ -199,8 +208,9 @@ function ProjectRules({ catalog, all }: { catalog: Task['catalog']; all?: boolea
   async function disable(id: number) {
     setBusy(true)
     try {
+      setError('')
       const updated = await disableRule(id, by.trim(), reason.trim())
-      setRules(rules?.map(r => r.id === id ? updated : r))
+      setRules(current => current?.map(r => r.id === id ? updated : r))
       setTarget(undefined)
       setReason('')
     } catch (e) {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useRefresh } from '../../app/refresh'
 import { Button, Input, Select } from 'antd'
 import { ListChecks, ShieldCheck } from 'lucide-react'
 import {
@@ -42,13 +43,15 @@ export function ReportRulesPanel() {
     setRules(await listReportRules(false))
   }
 
+  const [reload, setReload] = useState(0)
+  useRefresh(() => setReload(value => value + 1))
   useEffect(() => {
     let cancelled = false
     listReportRules(false).then(items => { if (!cancelled) setRules(items) }).catch(e => {
       if (!cancelled) setError(e instanceof Error ? e.message : '规则加载失败')
     })
     return () => { cancelled = true }
-  }, [])
+  }, [reload])
 
   async function submit(action: () => Promise<void>) {
     setBusy(true)

@@ -15,11 +15,13 @@ METRICS = {
     "术语确认": ("pipeline", "term_confirmed"),
     "规则自动完成": ("pipeline", "stage2_completed"),
     "规则覆盖全体": ("pipeline", "coverage"),
-    "规则完成-分类一致": ("pipeline", "completed_classification_mapped"),
+    "规则完成-分类一致": ("pipeline", "completed_classification"),
+    "规则完成-分类一致（一级类名统一后）": ("pipeline", "completed_classification_mapped"),
     "规则完成-级别一致": ("pipeline", "completed_grade"),
     "规则完成-联合一致": ("pipeline", "completed_joint"),
     "规则完成-裁定联合一致": ("pipeline_standard_adjudicated", "completed_joint"),
-    "模型-分类一致": ("classification", "classification_mapped"),
+    "模型-分类一致": ("classification", "classification"),
+    "模型-分类一致（一级类名统一后）": ("classification", "classification_mapped"),
     "模型-级别一致": ("classification", "grade"),
     "模型-联合一致": ("classification", "joint"),
     "模型-审查通过": ("classification", "passed"),
@@ -76,11 +78,14 @@ def main() -> None:
     parser.add_argument("--reports", type=Path, default=Path(".local/evaluation/reports"))
     parser.add_argument("--output", type=Path, default=Path("docs/experiments/runs.csv"))
     args = parser.parse_args()
-    rows = [
-        summarise(p)
-        for p in sorted(args.reports.glob("*.json"))
-        if {"classification", "pipeline"} & set(json.loads(p.read_text(encoding="utf-8")))
-    ]
+    rows = []
+    for path in sorted(args.reports.glob("*.json")):
+        try:
+            report = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            parser.exit(1, f"报告无法读取：{path}（{exc}）\n")
+        if isinstance(report, dict) and {"classification", "pipeline"} & set(report):
+            rows.append(summarise(path))
     if not rows:
         parser.exit(1, f"没有报告：{args.reports}\n")
     args.output.parent.mkdir(parents=True, exist_ok=True)

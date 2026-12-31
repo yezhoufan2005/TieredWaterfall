@@ -42,8 +42,8 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
   const current = modelState?.key === modelKey ? modelState : undefined
   const model = current?.model
   const modelError = current?.error
-  function setModel(next: ReportModelState) {
-    setModelState({ key: modelKey, model: next })
+  function setModel(next: ReportModelState, key = modelKey) {
+    setModelState({ key, model: next })
   }
 
   // 外发预览依赖当前外发模式和报告版本，展开或版本变化时重新读取
@@ -86,12 +86,13 @@ export function ReportAssistDialog({ report, busy, close, adopt }: {
   const blocked = model?.budgetLeft !== null && model?.budgetLeft !== undefined && model.budgetLeft <= 0
 
   async function generate() {
+    const key = modelKey
     setRunning(true)
     setStartedAt(new Date().toISOString())
     setAdoptIndex(undefined)
     try {
       const next = await runReportModel(report.id)
-      setModel(next)
+      setModel(next, key)
       if (callsOpen) void loadCalls()
       else setCalls(undefined)
     } catch (e) {

@@ -705,9 +705,11 @@ def _apply_rules(
                 conflictKind=conflict_kind,
             )
         )
+    conflicting = len(effects) > 1
     for rule in matched_rules:
         if rule.effect == "提级":
-            if not draft.amplified:
+            # 效果冲突时已转复核，不再自动提级；已提级过（如 R2 组合放大）不重复提级
+            if not conflicting and not draft.amplified:
                 to_grade = min(5, draft.baseline_grade + 1)
                 draft.grade = max(draft.grade, to_grade)
                 draft.amplified = True

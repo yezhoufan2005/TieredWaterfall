@@ -21,8 +21,8 @@ export function CommandPalette({ open, close }: { open: boolean; close: () => vo
     listReports().then(setReports).catch(() => {})
   }, [open])
 
-  const matcher = compileSearch(query)
   const options = useMemo(() => {
+    const matcher = compileSearch(query)
     const allowed = visibleNav(features.evaluationCenter)
     const items = [
       ...allowed.map(page => ({ label: page.label, hint: '页面', to: page.to, icon: page.icon })),
@@ -30,7 +30,7 @@ export function CommandPalette({ open, close }: { open: boolean; close: () => vo
       ...reports.map(report => ({ label: `#${report.id} ${report.name}`, hint: '报告', to: `/reports/${report.id}`, icon: FileText })),
     ]
     return matcher ? items.filter(item => matcher(searchCells(item.label, item.hint))) : items.slice(0, 12)
-  }, [features.evaluationCenter, matcher, tasks, reports])
+  }, [features.evaluationCenter, query, tasks, reports])
 
   function go(to: string) {
     close()

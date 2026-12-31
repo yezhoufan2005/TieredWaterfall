@@ -56,7 +56,9 @@ jobs:
         run: |
           docker compose up -d --build --wait
           pnpm --dir frontend exec openapi-typescript http://127.0.0.1:8080/openapi.json -o src/schema.d.ts --check
-          docker compose down
+      - name: 清理容器
+        if: always()
+        run: docker compose down
       - name: 构建并归档离线镜像
         run: |
           tag="${GITHUB_REF_NAME}"
