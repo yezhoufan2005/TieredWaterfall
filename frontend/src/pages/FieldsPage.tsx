@@ -75,20 +75,16 @@ export function FieldsPage() {
             action={tasks.length ? <Button onClick={() => { setStatus('全部状态'); list.clearFilters() }}>清除筛选</Button> : undefined}/>
           : <>
             <div className="table-wrap">
-              <div className="table-head">
-                <table className="records tasks-table fields-table" aria-label="字段任务列表表头">
-                  <colgroup><col className="col-select"/><col className="col-main"/><col className="col-rows"/><col className="col-status"/><col className="col-catalog"/><col className="col-time"/><col className="col-action"/></colgroup>
-                  <thead><tr>
-                    <th className="select-cell"><Checkbox aria-label="选择本页字段任务" checked={allChecked} indeterminate={someChecked}
-                      disabled={!visibleIds.length} onChange={e => list.toggleAll(e.target.checked, visibleIds)}/></th>
-                    <th>任务</th><th>字段数</th><th>状态分布</th><th>目录版本</th><th>创建时间</th><th></th>
-                  </tr></thead>
-                </table>
-              </div>
-              <div className="table-body">
-                <table className="records tasks-table fields-table" aria-label="字段任务列表">
-                  <colgroup><col className="col-select"/><col className="col-main"/><col className="col-rows"/><col className="col-status"/><col className="col-catalog"/><col className="col-time"/><col className="col-action"/></colgroup>
-                  <tbody>{paged.map(task => <tr key={task.id} aria-selected={checked.includes(task.id)} onClick={() => navigate(`/fields/${task.id}`)}>
+              <table className="records tasks-table fields-table" aria-label="字段任务列表">
+                <colgroup><col className="col-select"/><col className="col-main"/><col className="col-rows"/><col className="col-status"/><col className="col-catalog"/><col className="col-time"/><col className="col-action"/></colgroup>
+                <thead><tr>
+                  <th className="select-cell"><Checkbox aria-label="选择本页字段任务" checked={allChecked} indeterminate={someChecked}
+                    disabled={!visibleIds.length} onChange={e => list.toggleAll(e.target.checked, visibleIds)}/></th>
+                  <th>任务</th><th>字段数</th><th>状态分布</th><th>目录版本</th><th>创建时间</th><th></th>
+                </tr></thead>
+                <tbody>{paged.map(task => <tr key={task.id} tabIndex={0} aria-selected={checked.includes(task.id)}
+                  onClick={() => navigate(`/fields/${task.id}`)}
+                  onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); navigate(`/fields/${task.id}`) } }}>
                     <td className="select-cell" onClick={event => event.stopPropagation()}>
                       <Checkbox aria-label={`选择任务 #${task.id}`} checked={checked.includes(task.id)}
                         onChange={e => list.toggleOne(task.id, e.target.checked)}/>
@@ -105,9 +101,8 @@ export function FieldsPage() {
                         <Button size="small" danger type="text" icon={<Trash2 size={14}/>} aria-label={`删除任务 #${task.id}`}>删除</Button>
                       </Popconfirm>
                     </td>
-                  </tr>)}</tbody>
-                </table>
-              </div>
+                </tr>)}</tbody>
+              </table>
             </div>
             <ListFooter total={visible.length} current={current} pageSize={list.pageSize} changePage={list.changePage}/>
           </>}

@@ -83,20 +83,16 @@ export function ReportsPage() {
               : <Button onClick={() => { setStatusFilter('全部状态'); setTypeFilter('全部类型'); list.clearFilters() }}>清除筛选</Button>}/>
           : <>
             <div className="table-wrap">
-              <div className="table-head">
-                <table className="records tasks-table report-table" aria-label="报告任务列表表头">
-                  <colgroup><col className="col-select"/><col className="col-main"/><col className="col-type"/><col className="col-grade"/><col className="col-version"/><col className="col-state"/><col className="col-time"/><col className="col-action"/></colgroup>
-                  <thead><tr>
-                    <th className="select-cell"><Checkbox aria-label="选择本页报告" checked={allChecked} indeterminate={someChecked}
-                      disabled={!visibleIds.length} onChange={e => list.toggleAll(e.target.checked, visibleIds)}/></th>
-                    <th>报告</th><th>类型</th><th>级别</th><th>版本</th><th>状态</th><th>创建时间</th><th></th>
-                  </tr></thead>
-                </table>
-              </div>
-              <div className="table-body">
-                <table className="records tasks-table report-table" aria-label="报告任务列表">
-                  <colgroup><col className="col-select"/><col className="col-main"/><col className="col-type"/><col className="col-grade"/><col className="col-version"/><col className="col-state"/><col className="col-time"/><col className="col-action"/></colgroup>
-                  <tbody>{paged.map(item => <tr key={item.id} aria-selected={checked.includes(item.id)} onClick={() => navigate(`/reports/${item.id}`)}>
+              <table className="records tasks-table report-table" aria-label="报告任务列表">
+                <colgroup><col className="col-select"/><col className="col-main"/><col className="col-type"/><col className="col-grade"/><col className="col-version"/><col className="col-state"/><col className="col-time"/><col className="col-action"/></colgroup>
+                <thead><tr>
+                  <th className="select-cell"><Checkbox aria-label="选择本页报告" checked={allChecked} indeterminate={someChecked}
+                    disabled={!visibleIds.length} onChange={e => list.toggleAll(e.target.checked, visibleIds)}/></th>
+                  <th>报告</th><th>类型</th><th>级别</th><th>版本</th><th>状态</th><th>创建时间</th><th></th>
+                </tr></thead>
+                <tbody>{paged.map(item => <tr key={item.id} tabIndex={0} aria-selected={checked.includes(item.id)}
+                  onClick={() => navigate(`/reports/${item.id}`)}
+                  onKeyDown={event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); navigate(`/reports/${item.id}`) } }}>
                     <td className="select-cell" onClick={event => event.stopPropagation()}>
                       <Checkbox aria-label={`选择报告 ${item.name}`} checked={checked.includes(item.id)}
                         onChange={e => list.toggleOne(item.id, e.target.checked)}/>
@@ -113,9 +109,8 @@ export function ReportsPage() {
                         <Button size="small" danger type="text" icon={<Trash2 size={14}/>} aria-label={`删除报告 #${item.id}`}>删除</Button>
                       </Popconfirm>
                     </td>
-                  </tr>)}</tbody>
-                </table>
-              </div>
+                </tr>)}</tbody>
+              </table>
             </div>
             <ListFooter total={visible.length} current={current} pageSize={list.pageSize} changePage={list.changePage}/>
           </>}

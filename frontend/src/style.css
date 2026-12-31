@@ -77,6 +77,7 @@ th { font-weight: 500; background: #f7f9fb; color: var(--muted); padding-block: 
 .records th:nth-child(2), .records td:nth-child(2) { padding-left: 4px; }
 .records tbody tr { cursor: pointer; }
 .records tbody tr:hover { background: #f5f9fb; }
+.records tbody tr:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
 .records tr[aria-selected=true] { background: var(--wash); }
 .records tr[aria-selected=true] td:first-child { box-shadow: inset 3px 0 var(--brand); }
 .field-key, .code { font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace; }
@@ -542,21 +543,12 @@ main.report-layout { grid-template-columns: minmax(0, 1fr) clamp(360px, 32%, 520
   .search-input { width: 100%; }
 }
 
-/* 列表统一：表头独立，滚动条从表体开始，表头灰色覆盖滚动条区域 */
-.table-wrap { overflow-x: auto; overflow-y: hidden; }
-.table-wrap .table-head { background: #f7f9fb; padding-right: 6px; }
-.table-wrap .table-body { overflow-y: auto; overflow-x: hidden; max-height: 60dvh; scrollbar-gutter: stable; }
-.table-wrap .table-head, .table-wrap .table-body { min-width: 720px; }
-.table-wrap .table-head table, .table-wrap .table-body table { min-width: 0; width: 100%; }
-.table-wrap .table-head th { position: static; }
-.split-table { overflow-x: auto; overflow-y: hidden; max-height: none; }
-.split-table .table-head { background: #f7f9fb; padding-right: 6px; }
-.split-table .table-body { overflow-y: auto; overflow-x: hidden; max-height: 48dvh; scrollbar-gutter: stable; }
-.split-table .table-head, .split-table .table-body { min-width: 0; }
-.split-table .table-head table, .split-table .table-body table { min-width: 0; width: 100%; table-layout: fixed; }
-.split-table .table-head th { position: static; }
-.rules-page .split-table .table-head, .rules-page .split-table .table-body { min-width: 760px; }
-.rules-page .split-table .table-body { max-height: 60dvh; }
+/* 列表统一：单表滚动，表头 sticky 吸顶，保持表格语义完整 */
+.table-wrap { overflow: auto; max-height: 60dvh; scrollbar-gutter: stable; }
+.split-table { overflow: auto; max-height: 48dvh; scrollbar-gutter: stable; }
+.split-table table { min-width: 0; width: 100%; table-layout: fixed; }
+.rules-page .split-table { max-height: 60dvh; }
+.rules-page .split-table table { min-width: 760px; }
 .split-table col:nth-child(1) { width: 24%; }
 .split-table col:nth-child(2) { width: 32%; }
 .split-table col:nth-child(3) { width: 16%; }
@@ -593,5 +585,12 @@ main.report-layout { grid-template-columns: minmax(0, 1fr) clamp(360px, 32%, 520
 .report-table th:nth-child(7) { width: 132px; }
 .report-table th:nth-child(8) { width: 90px; }
 
-.rules-page .split-table { max-height: none; }
 
+
+/* 顶层错误边界：独立于应用外壳的兜底页 */
+.error-boundary { min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 32px; text-align: center; background: #f3f6f8; }
+.error-boundary > svg { color: #b45309; }
+.error-boundary h2 { font-size: 18px; }
+.error-boundary p { color: var(--muted); max-width: 440px; line-height: 1.7; }
+.error-boundary code { max-width: min(560px, 90vw); padding: 6px 10px; border-radius: 4px; background: #fff; color: #874344; font-size: 12px; overflow-wrap: anywhere; }
+.error-boundary .actions { margin-top: 6px; }
