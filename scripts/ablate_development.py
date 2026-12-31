@@ -20,6 +20,7 @@ from backend.app.suggestions import ModelSettings
 from scripts.audit_materials import MANUAL_FILE, METADATA, comparison_key, manual_rows
 from scripts.evaluate_model import (
     LABELS,
+    adjudicate_label,
     adjudicate_labels,
     grade_of,
     infer,
@@ -56,13 +57,14 @@ def outcomes(rows: list[RecordRow], items: list[dict], passed_only: bool) -> dic
 
 
 def adjudicated_ids(rows: list[RecordRow], labels: dict, catalog: Catalog) -> list[int]:
-    # 逐行调用同一裁定函数，不重复其判断条件。缺标签的行返回空计数，不算已裁定
-    return [
-        r.id
-        for r in rows
-        if (counts := adjudicate_labels(rows, {r.id: labels[r.id]}, catalog)[1])
-        and "未裁定" not in counts
-    ]
+    # 复用单行裁定结论，避免逐行整表重算。缺标签或不可裁定的行不算已裁定
+    minimums = {item.path: item.minimumGrade for item in catalog.standardReferences}
+    ids = []
+    for row in rows:
+        verdict = adjudicate_label(row, labels[row.id], catalog, minimums)
+        if verdict and verdict[0] != "未裁定":
+            ids.append(row.id)
+    return ids
 
 
 def agreement(done: dict[int, tuple], labels: dict[int, dict[str, str]], ids: list[int]) -> dict:
