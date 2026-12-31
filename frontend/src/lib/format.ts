@@ -14,7 +14,3 @@ export function formatElapsed(ms: number): string {
   const rest = seconds % 60
   return rest ? `${minutes} 分 ${rest} 秒` : `${minutes} 分`
 }
-
-export function formatPercent(value: number, total: number): string {
-  return total ? `${Math.round((value / total) * 100)}%` : '—'
-}

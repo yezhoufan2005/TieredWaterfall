@@ -60,7 +60,7 @@ export function Guide({ step, rows, go, reset, exit }: {
   exit: () => void
 }) {
   const find: Find = (table, code) => rows.find(r => r.table === table && r.code === code)
-  const current = steps[step]
+  const current = steps[Math.min(steps.length - 1, Math.max(0, step))]
   const row = find(current.table, current.code)
   return <GuideShell step={step} total={steps.length} title={current.title} go={go} reset={reset} exit={exit}>
     <p>{row ? current.text(row, find) : '当前任务没有该样例字段，请重置样例'}</p>

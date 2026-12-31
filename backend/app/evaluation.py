@@ -41,6 +41,10 @@ class EvaluationState(BaseModel):
     runs: list[EvaluationRun] = Field(default_factory=list)
 
 
+def metrics_dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def load_evaluation(folder: Path, limit: int = 5) -> EvaluationState:
     """读取本地评估脚本摘要，只保留指标和运行时间，不暴露原始材料与案例明细"""
     if not folder.is_dir():
@@ -58,6 +62,8 @@ def load_evaluation(folder: Path, limit: int = 5) -> EvaluationState:
         ablations = benchmark.get("ablations")
         if not isinstance(metrics, dict):
             continue
+        if not isinstance(ablations, dict):
+            ablations = {}
         try:
             runs.append(
                 EvaluationRun(
@@ -80,14 +86,14 @@ def load_evaluation(folder: Path, limit: int = 5) -> EvaluationState:
                         },
                     ),
                     templates=(
-                        EvaluationTemplates(metrics=data["templates"].get("metrics") or {})
+                        EvaluationTemplates(metrics=metrics_dict(data["templates"].get("metrics")))
                         if isinstance(data.get("templates"), dict)
                         else None
                     ),
                     manual=(
                         EvaluationManual(
                             available=bool(data["manual"].get("available", False)),
-                            summary=data["manual"].get("summary") or {},
+                            summary=metrics_dict(data["manual"].get("summary")),
                         )
                         if isinstance(data.get("manual"), dict)
                         else None
@@ -95,7 +101,7 @@ def load_evaluation(folder: Path, limit: int = 5) -> EvaluationState:
                     public=(
                         EvaluationPublic(
                             available=bool(data["public"].get("available", False)),
-                            summary=data["public"].get("summary") or {},
+                            summary=metrics_dict(data["public"].get("summary")),
                         )
                         if isinstance(data.get("public"), dict)
                         else None

@@ -1,5 +1,6 @@
 """从本地授权的标准和业务术语工作簿构建目录，不读取人工或历史答案"""
 
+import argparse
 import hashlib
 import json
 import re
@@ -250,7 +251,9 @@ def save(path: Path, content: str) -> None:
 
 
 def main() -> None:
-    base = Path("materials")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--materials", type=Path, default=Path("materials"))
+    base = parser.parse_args().materials
     pdf = base / "02 实时雨水情数据库表结构与标识符 SL323-2011.pdf"
     excel = base / MERGED_RULE_FILE
     pages = dict(read_pages(pdf))

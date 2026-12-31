@@ -27,8 +27,8 @@ export function Required() {
 
 // 问号帮助：难理解的字段或选项悬停时显示解释文字
 export function HelpTip({ text, label }: { text: string; label?: string }) {
-  return <Tooltip title={text}>
-    <span className="help-tip" tabIndex={0} role="img" aria-label={`说明：${label ?? text}`}><CircleHelp size={14}/></span>
+  return <Tooltip title={text} trigger={['hover', 'focus']}>
+    <span className="help-tip" tabIndex={0} role="img" aria-label={`${label ? `${label}说明：` : '说明：'}${text}`}><CircleHelp size={14}/></span>
   </Tooltip>
 }
 

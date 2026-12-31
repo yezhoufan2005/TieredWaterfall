@@ -156,12 +156,16 @@ def report_evidence(report: Report, rows, settings: ModelSettings) -> dict[str, 
     section_index = 0
     table_index = 0
     for document in report.documents:
-        for section in document.sections[:MAX_SECTIONS]:
-            if strict and section.origin in {"OCR", "视觉"}:
-                continue
-            section_index += 1
-            if section_index > MAX_SECTIONS:
+        # 严格模式先过滤 OCR/视觉章节再截断，避免前部被过滤内容挤占配额
+        sections = (
+            section
+            for section in document.sections
+            if not (strict and section.origin in {"OCR", "视觉"})
+        )
+        for section in sections:
+            if section_index >= MAX_SECTIONS:
                 break
+            section_index += 1
             location = section.source or (
                 f"第 {section.page} 页" if section.page else document.filename
             )
@@ -325,10 +329,14 @@ def adopt_candidate(
     """把人工采纳的候选写入报告元数据或场景画像，保留模型与引用来源"""
     from .reporting import ContextItem, SceneFactor
 
-    source = (
-        f"模型建议 · {suggestion.model} · {suggestion.promptVersion} · "
-        f"引用 {', '.join(candidate.evidence_ids)} · 采纳理由：{reason}"
-    )
+    # 来源文本进入 SceneFactor/ContextItem 的 2000 字上限，证据编号过多时截断说明部分
+    prefix = f"模型建议 · {suggestion.model} · {suggestion.promptVersion} · "
+    tail = f" · 采纳理由：{reason}"
+    ids = ", ".join(candidate.evidence_ids)
+    budget = 2000 - len(prefix) - len(tail) - len("引用 ")
+    if len(ids) > budget:
+        ids = ids[: max(0, budget - 1)] + "…"
+    source = f"{prefix}引用 {ids}{tail}"[:2000]
     meta = metadata.model_copy(deep=True)
     kind = candidate.kind
     value = candidate.value

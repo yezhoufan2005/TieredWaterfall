@@ -181,6 +181,7 @@ def infer(
             return
         with lock:
             done[item["key"]] = item
+            cache.parent.mkdir(parents=True, exist_ok=True)
             with cache.open("a", encoding="utf-8") as file:
                 file.write(json.dumps(item, ensure_ascii=False) + "\n")
             if len(done) % 25 == 0:
@@ -511,6 +512,7 @@ def main() -> None:
                 parser.exit(1, "写入冻结记录需要模型配置\n")
             state = freeze_state(catalog, split, config.model, config.base_url)
             state["time"] = datetime.now(UTC).isoformat(timespec="seconds")
+            args.freeze.parent.mkdir(parents=True, exist_ok=True)
             args.freeze.write_text(json.dumps(state, ensure_ascii=False, indent=2), "utf-8")
             print(json.dumps(state, ensure_ascii=False, indent=2))
             return

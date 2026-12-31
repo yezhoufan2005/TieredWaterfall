@@ -28,8 +28,8 @@ function ModelConfigDialog({ status, close, saved }: {
   const [form, setForm] = useState(initial)
   const [saving, setSaving] = useState(false)
   const [toast, context] = message.useMessage()
-  const dirty = form.baseUrl !== initial.baseUrl || form.model !== initial.model
-    || !!form.apiKey || !!form.proxy
+  const dirty = form.baseUrl.trim() !== initial.baseUrl || form.model.trim() !== initial.model
+    || !!form.apiKey.trim() || form.proxy.trim() !== initial.proxy
   const valid = form.baseUrl.trim().startsWith('http') && form.model.trim()
     && (!!status.configured || !!form.apiKey.trim())
   async function submit() {
@@ -153,8 +153,8 @@ export function ModelPage({ tab = 'service' }: { tab?: string }) {
           <div className="settings">
             <label htmlFor="disclosure">外发模式</label>
             <div>
-              <Segmented id="disclosure" options={['宽松', '严格']} value={settings.disclosure}
-                onChange={value => setSettings({ ...settings, disclosure: value as ModelSettings['disclosure'] })}/>
+              <Segmented<ModelSettings['disclosure']> id="disclosure" options={['宽松', '严格']} value={settings.disclosure}
+                onChange={value => setSettings({ ...settings, disclosure: value })}/>
               {settings.disclosure === '宽松'
                 ? <p className="muted">发送输入的表描述、字段描述和同表字段，以及标准摘录和规则术语</p>
                 : <ul className="rules">{status.strictRules.map(rule => <li key={rule}>{rule}</li>)}</ul>}

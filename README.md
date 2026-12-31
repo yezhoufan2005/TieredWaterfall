@@ -34,7 +34,7 @@ uv run --locked python -m scripts.dev
 
 **导入范围**：支持 UTF-8 CSV（1 MB）和 XLS、XLSX（5 MB，第一张工作表，表头在第一或第二行），每次最多 2,000 条记录。四列为表名、表描述、字段名、字段描述，描述值可空。导出支持 XLSX 与 CSV，字段工作台可导出所选。请只导入获准使用的材料。
 
-**判定口径**：内置样例使用演示目录；普通上传使用本机安装的标准目录与业务术语规则，未安装时仅提供少量已核对的标准参考，界面显示“仅内置参考”。同名候选、多条规则和仅标准参考都需要复核；未配置模型服务时不调用外部模型，模型输出只是建议，须人工采纳。业务倾向默认不启用，导入时勾选才并入任务快照。详见[数据与规则](docs/data-and-rules.md)与 [ADR](docs/adr/)。
+**判定口径**：内置样例使用演示目录；普通上传使用本机安装的标准目录与业务术语规则，未安装时仅提供少量已核对的标准参考。字段工作台标题栏显示当前任务使用的目录版本。同名候选、多条规则和仅标准参考都需要复核；未配置模型服务时不调用外部模型，模型输出只是建议，须人工采纳。业务倾向默认不启用，导入时勾选才并入任务快照。详见[数据与规则](docs/data-and-rules.md)与 [ADR](docs/adr/)。
 
 **演示引导**：字段任务和报告任务在使用样例时自动显示演示引导，可随时重开；独立的演示模式页和投屏模式已因与引导重复而移除。
 
@@ -43,10 +43,10 @@ uv run --locked python -m scripts.dev
 有授权原件时，在仓库根目录执行：
 
 ```sh
-uv run --locked --group catalog python -m scripts.build_catalog
+uv run --locked python -m scripts.build_catalog
 ```
 
-随后启动或重启后端，导入新清单后右上角应显示“本地标准库”，旧任务保留原来的目录快照。如需从人工结果归纳业务倾向，执行 `uv run --locked python -m scripts.derive_tendencies` 并在导入时勾选“启用业务倾向”，见 [ADR 0008](docs/adr/0008-business-tendencies.md)。详见[本地目录构建与容器挂载](docs/data-and-rules.md#本地目录构建)。
+随后启动或重启后端，导入新清单后字段工作台标题栏应显示新的目录版本，旧任务保留原来的目录快照。如需从人工结果归纳业务倾向，执行 `uv run --locked python -m scripts.derive_tendencies` 并在导入时勾选“启用业务倾向”，见 [ADR 0008](docs/adr/0008-business-tendencies.md)。详见[本地目录构建与容器挂载](docs/data-and-rules.md#本地目录构建)。
 
 ## 配置
 
@@ -55,7 +55,7 @@ uv run --locked --group catalog python -m scripts.build_catalog
 - 模型服务：`TW_MODEL_BASE_URL`、`TW_MODEL_API_KEY`、`TW_MODEL_NAME`，可选 `TW_MODEL_PROXY`；也可在“模型与评估”页面保存本机模型配置
 - 本地视觉模型（可选）：`TW_VISION_BASE_URL`、`TW_VISION_API_KEY`、`TW_VISION_NAME`、`TW_VISION_PROXY`，只处理图片并生成待核对描述，严格模式跳过
 - 运行时路径：`TW_DATABASE`、`TW_CATALOG`、`TW_TENDENCIES`、`TW_STATIC`、`TW_EVALUATION_DIR`
-- 功能开关：`TW_FEATURE_*`，默认值见[产品需求文档](docs/prd.md#功能开关)
+- 功能开关：`TW_FEATURE_*`，默认值见[产品需求文档](docs/prd.md#93-功能开关与扩展性)
 
 未配置模型时其余功能照常使用。已生成的建议和调用记录保存在本机库，断网时仍可回看。已复核字段可批准为项目规则，对之后新建的任务生效，见 [ADR 0009](docs/adr/0009-project-rules-and-replay.md)。模型说明见 [ADR 0004](docs/adr/0004-model-assist.md)。
 

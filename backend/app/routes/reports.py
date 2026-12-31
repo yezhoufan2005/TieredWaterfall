@@ -168,6 +168,8 @@ def create_report(request: Request, body: ReportRequest) -> Report:
             ),
         )
     else:
+        if body.tendencies:
+            raise HTTPException(422, "引用已有字段任务时不能另开业务倾向")
         task = store(request).get_task(body.taskId)
         if task is None:
             raise HTTPException(404, "字段任务不存在")
@@ -284,7 +286,7 @@ def upload_report_document(
         vision_for(store(request), report_id, request.app.state.vision),
     )
     try:
-        return store(request).add_report_document(report_id, document)
+        return store(request).add_report_document(report_id, document)[0]
     except LookupError as exc:
         raise HTTPException(404, "报告不存在") from exc
 

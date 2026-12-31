@@ -320,6 +320,7 @@ def main() -> None:
             "cross_validated": cross_validate(source, context, labels, catalog),
         },
     }
+    args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(tendencies.model_dump_json(indent=2), encoding="utf-8")
     # 按版本留存倾向、逐项证据和摘要，作为实验原始数据，见 docs/experiments
     archive = args.archive / tendencies.version

@@ -21,7 +21,9 @@ function positive(value: string | null): number | undefined {
 export function parseRoute(pathname: string, search: string): Resolved {
   const params = new URLSearchParams(search)
   const path = pathname.replace(/\/+$/, '') || '/'
-  const parts = path.split('/').filter(Boolean).map(decodeURIComponent)
+  const parts = path.split('/').filter(Boolean).map(part => {
+    try { return decodeURIComponent(part) } catch { return part }
+  })
 
   if (path === '/') {
     // 旧链接：?view=reports&task=编号&report=编号

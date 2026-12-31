@@ -57,11 +57,22 @@ class ParseQueue:
             raise Conflict("原文件未保留，请重新上传")
         if filename:
             job = (
-                self.store.update_parse_job(job_id, filename=filename, kind=kind or job.kind) or job
+                self.store.update_parse_job(
+                    job_id,
+                    expected=job.status,
+                    expected_attempts=job.attempts,
+                    filename=filename,
+                    kind=kind or job.kind,
+                )
+                or job
             )
         with self._lock:
             self._contents[job_id] = content
-        self._schedule(job.id, job.filename, content, job.timeoutSeconds or self.timeout_seconds)
+        scheduled = self._schedule(
+            job.id, job.filename, content, job.timeoutSeconds or self.timeout_seconds
+        )
+        if not scheduled:
+            raise Conflict("解析任务状态已变化，请刷新后重试")
         return self.store.get_parse_job(job_id) or job
 
     def shutdown(self) -> None:
@@ -69,12 +80,14 @@ class ParseQueue:
         with self._lock:
             self._contents.clear()
 
-    def _schedule(self, job_id: int, filename: str, content: bytes, timeout: int) -> None:
+    def _schedule(self, job_id: int, filename: str, content: bytes, timeout: int) -> bool:
         current = self.store.get_parse_job(job_id)
         if current is None:
-            return
+            return False
         job = self.store.update_parse_job(
             job_id,
+            expected=current.status,
+            expected_attempts=current.attempts,
             status="排队中",
             attempts=current.attempts + 1,
             message="",
@@ -87,18 +100,23 @@ class ParseQueue:
             durationMs=None,
         )
         if job is None:
-            return
+            return False
         thread = threading.Thread(
             target=self._run,
             args=(job_id, filename, content, timeout, job.attempts),
             daemon=True,
         )
         thread.start()
+        return True
 
     def _run(self, job_id: int, filename: str, content: bytes, timeout: int, attempt: int) -> None:
         started = datetime.now(UTC)
         current = self.store.update_parse_job(
-            job_id, expected="排队中", status="解析中", startedAt=started
+            job_id,
+            expected="排队中",
+            expected_attempts=attempt,
+            status="解析中",
+            startedAt=started,
         )
         if current is None:
             return
@@ -134,7 +152,7 @@ class ParseQueue:
             self._fail(job_id, attempt, "；".join(document.issues) or "解析失败", started)
             return
         try:
-            report = self.store.add_report_document(current.reportId, document)
+            _, saved = self.store.add_report_document(current.reportId, document)
         except LookupError:
             with self._lock:
                 self._contents.pop(job_id, None)
@@ -143,20 +161,23 @@ class ParseQueue:
         except Exception as exc:  # noqa: BLE001
             self._fail(job_id, attempt, f"解析结果保存失败：{exc}", started)
             return
-        saved = report.documents[-1] if report.documents else document
         finished = datetime.now(UTC)
-        self.store.update_parse_job(
+        updated = self.store.update_parse_job(
             job_id,
             expected="解析中",
+            expected_attempts=attempt,
             status="已完成",
             documentId=saved.id,
-            documentStatus=document.status,
-            issues=document.issues,
+            documentStatus=saved.status,
+            issues=saved.issues,
             message="",
             retryable=False,
             finishedAt=finished,
             durationMs=int((finished - started).total_seconds() * 1000),
         )
+        if updated is None:
+            # 任务状态被取消或重启改动，不丢弃原文件以便重新提交
+            return
         with self._lock:
             self._contents.pop(job_id, None)
 
@@ -171,6 +192,7 @@ class ParseQueue:
         self.store.update_parse_job(
             job_id,
             expected="解析中",
+            expected_attempts=attempt,
             status="失败",
             message=message,
             retryable=True,

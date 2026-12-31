@@ -55,3 +55,13 @@ export function download(name: string, csv: string) {
   link.click()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+// 后端按 URL 生成的文件（XLSX/导出）通过临时链接触发浏览器下载
+export function downloadUrl(url: string) {
+  const link = document.createElement('a')
+  link.href = url
+  link.download = ''
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+}

@@ -76,7 +76,7 @@ export function ReportGuide({ report, ruleDiff, step, go, reset, exit, open }: {
   exit: () => void
   open: (dialog: ReportDialog) => void
 }) {
-  const current = reportGuideSteps[step]
+  const current = reportGuideSteps[Math.min(reportGuideSteps.length - 1, Math.max(0, step))]
   const action = current.action
     ? <Button size="small" onClick={() => open(current.action!.dialog)}>{current.action.label}</Button>
     : undefined

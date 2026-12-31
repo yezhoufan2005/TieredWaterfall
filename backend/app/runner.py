@@ -115,67 +115,69 @@ class Runner:
         settings: ModelSettings,
         stop: threading.Event,
     ) -> None:
-        client = self.client(self.config)
-        progress = threading.Lock()
-
-        def one(row: RecordRow) -> None:
-            if stop.is_set():
-                return
-            left, reason = budget_left(self.store, settings, run.taskId)
-            if left is not None and left <= 0:
-                with progress:
-                    run.status, run.message = "预算用尽", reason
-                stop.set()
-                return
-            calls = []
-
-            def call(system: str, user: str, thinking_disabled: bool = False) -> Reply:
-                reply = client.complete(system, user, thinking_disabled=thinking_disabled)
-                calls.append(
-                    {
-                        "system": system,
-                        "user": user,
-                        "reply": reply.content,
-                        "model": reply.model,
-                        "latencyMs": reply.latency_ms,
-                        "promptTokens": reply.prompt_tokens,
-                        "completionTokens": reply.completion_tokens,
-                        "cachedPromptTokens": reply.cached_prompt_tokens,
-                    }
-                )
-                return reply
-
-            try:
-                result = suggest(row, catalog, rows, settings, call)
-            except Skip as skip:
-                with progress:
-                    run.skipped += 1
-                    run.message = str(skip)
-                return
-            except ServiceError as error:
-                # 断网、鉴权失败等与字段无关，停止整批，该行不记建议，重新发起时继续处理
-                with progress:
-                    if run.status == "运行中":
-                        run.status, run.message = "已中断", f"{error}，已停止批次"
-                stop.set()
-                return
-            finally:
-                for record in calls:
-                    self.store.log_call(
-                        run.id,
-                        run.taskId,
-                        row.id,
-                        record["promptTokens"] + record["completionTokens"],
-                        record,
-                    )
-            self.store.save_suggestion(run.taskId, row.id, result)
-            with progress:
-                run.done += 1
-                run.failed += bool(result.error)
-                run.tokens += result.tokens
-                self.store.save_run(run)
-
         try:
+            client = self.client(self.config)
+            progress = threading.Lock()
+
+            def one(row: RecordRow) -> None:
+                if stop.is_set():
+                    return
+                left, reason = budget_left(self.store, settings, run.taskId)
+                if left is not None and left <= 0:
+                    with progress:
+                        run.status, run.message = "预算用尽", reason
+                    stop.set()
+                    return
+                calls = []
+
+                def call(system: str, user: str, thinking_disabled: bool = False) -> Reply:
+                    reply = client.complete(system, user, thinking_disabled=thinking_disabled)
+                    calls.append(
+                        {
+                            "system": system,
+                            "user": user,
+                            "reply": reply.content,
+                            "model": reply.model,
+                            "latencyMs": reply.latency_ms,
+                            "promptTokens": reply.prompt_tokens,
+                            "completionTokens": reply.completion_tokens,
+                            "cachedPromptTokens": reply.cached_prompt_tokens,
+                        }
+                    )
+                    return reply
+
+                try:
+                    result = suggest(row, catalog, rows, settings, call)
+                except Skip as skip:
+                    with progress:
+                        run.skipped += 1
+                        # 批次已因其他行中断或预算用尽时保留原停止原因
+                        if run.status == "运行中":
+                            run.message = str(skip)
+                    return
+                except ServiceError as error:
+                    # 断网、鉴权失败等与字段无关，停止整批，该行不记建议，重新发起时继续处理
+                    with progress:
+                        if run.status == "运行中":
+                            run.status, run.message = "已中断", f"{error}，已停止批次"
+                    stop.set()
+                    return
+                finally:
+                    for record in calls:
+                        self.store.log_call(
+                            run.id,
+                            run.taskId,
+                            row.id,
+                            record["promptTokens"] + record["completionTokens"],
+                            record,
+                        )
+                self.store.save_suggestion(run.taskId, row.id, result)
+                with progress:
+                    run.done += 1
+                    run.failed += bool(result.error)
+                    run.tokens += result.tokens
+                    self.store.save_run(run)
+
             with ThreadPoolExecutor(max_workers=settings.concurrency) as pool:
                 list(pool.map(one, targets))
             if run.status == "运行中":
@@ -183,6 +185,9 @@ class Runner:
         except Exception as error:  # noqa: BLE001 后台线程须记录失败，不能静默退出
             run.status, run.message = "已中断", f"批量运行异常：{type(error).__name__}"
         finally:
-            self.store.save_run(run)
-            with self.lock:
-                self.active.pop(run.taskId, None)
+            # 无论成功还是异常都要保存状态并释放占用，否则任务一直显示运行中
+            try:
+                self.store.save_run(run)
+            finally:
+                with self.lock:
+                    self.active.pop(run.taskId, None)

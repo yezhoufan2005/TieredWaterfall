@@ -12,7 +12,7 @@ import {
 } from '../lib/api'
 import { BatchAdoptDialog, BatchReviewDialog } from '../features/fields/BatchDialogs'
 import { DialogActions } from '../components/dialog'
-import { download, exportCsv } from '../lib/csv'
+import { download, downloadUrl, exportCsv } from '../lib/csv'
 import { Guide, steps } from '../features/fields/FieldGuide'
 import { AdoptDialog, ModelDialog, SuggestionView, passed } from '../features/fields/ModelAssist'
 import { samples } from '../lib/samples'
@@ -34,6 +34,13 @@ const shortcuts = [
 
 const pick = <T extends string>(options: readonly T[], value: string | null) =>
   options.find(option => option === value) ?? options[0]
+
+// 查询参数中的非负整数；非法值返回 undefined，由调用方回退默认
+function positiveInt(value: string | null): number | undefined {
+  if (value === null || value === '') return undefined
+  const number = Number(value)
+  return Number.isInteger(number) && number >= 0 ? number : undefined
+}
 
 export function FieldWorkbenchPage({ taskId }: { taskId: number }) {
   const [task, setTask] = useState<Task>()
@@ -63,24 +70,35 @@ function Workbench({ initial }: {initial: Task}) {
   const [busy, setBusy] = useState(false)
   const [filter, setFilter] = useState<Filter>(pick(filters, params.get('status')))
   const [reason, setReason] = useState<Reason>(pick(reasons, params.get('reason')))
-  const [page, setPage] = useState(Math.max(1, Number(params.get('page')) || 1))
+  const [page, setPage] = useState(() => positiveInt(params.get('page')) ?? 1)
   const [search, setSearch] = useState(params.get('q') ?? '')
   const [guide, setGuide] = useState<number | null>(() => {
-    const step = params.get('guide')
-    return step && baseVersion(initial.catalog) === 'demo-v1' ? Math.min(steps.length - 1, Math.max(0, Number(step) || 0)) : null
+    const step = positiveInt(params.get('guide'))
+    return step !== undefined && baseVersion(initial.catalog) === 'demo-v1' ? Math.min(steps.length - 1, step) : null
   })
   // 从演示链接进入且未指定行时，选中该步骤的样例行
   const [selected, setSelected] = useState(() => {
     const step = guide === null ? undefined : steps[guide]
     const row = step && rows.find(r => r.table === step.table && r.code === step.code)
-    return Number(params.get('row')) || row?.id || rows[0].id
+    return positiveInt(params.get('row')) ?? row?.id ?? rows[0].id
   })
   const [showDetail, setShowDetail] = useState(false)
   const [checked, setChecked] = useState<number[]>([])
   const [dialog, setDialog] = useState<Dialog>()
   const [reload, setReload] = useState(0)
+  // 本地复核/采纳后递增；异步拉回的服务端行数据若在本地修改之前发出则丢弃，避免覆盖刚做的操作
+  const localSeq = useRef(0)
+  function applyServerTask(fresh: Task) {
+    setTask(old => old.id === fresh.id ? { ...old, rows: fresh.rows, suggestions: fresh.suggestions } : old)
+  }
   useRefresh(() => setReload(value => value + 1))
-  useEffect(() => { if (!reload) return; getTask(task.id).then(fresh => setTask(old => old.id === fresh.id ? { ...old, rows: fresh.rows, suggestions: fresh.suggestions } : old)).catch(() => {}) }, [reload, task.id])
+  useEffect(() => {
+    if (!reload) return
+    const seq = localSeq.current
+    let stopped = false
+    getTask(task.id).then(fresh => { if (!stopped && localSeq.current === seq) applyServerTask(fresh) }).catch(() => {})
+    return () => { stopped = true }
+  }, [reload, task.id])
   const [run, setRun] = useState<RunState | null>(null)
   const [configured, setConfigured] = useState(false)
   const [toast, context] = message.useMessage()
@@ -139,8 +157,10 @@ function Workbench({ initial }: {initial: Task}) {
   }, [run, toast])
   useEffect(() => {
     if (!run || run.taskId !== task.id) return
-    getTask(task.id).then(fresh => setTask(old => old.id === fresh.id ? {...old, rows: fresh.rows, suggestions: fresh.suggestions} : old))
-      .catch(() => {})
+    const seq = localSeq.current
+    let stopped = false
+    getTask(task.id).then(fresh => { if (!stopped && localSeq.current === seq) applyServerTask(fresh) }).catch(() => {})
+    return () => { stopped = true }
   }, [task.id, progress, run?.status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 首次进入时把恢复的选中行滚到可见处
@@ -212,6 +232,7 @@ function Workbench({ initial }: {initial: Task}) {
 
   async function load(fields: Field[], name: string, tendencies = false) {
     const created = await createTask(fields, name, tendencies)
+    localSeq.current += 1
     setTask(created)
     setRun(null)
     setSelected(fields[0].id)
@@ -281,6 +302,7 @@ function Workbench({ initial }: {initial: Task}) {
 
   async function batch(ids: number[], reason: string) {
     const { adopted, skipped } = await adoptBatch(task.id, ids, reason)
+    localSeq.current += 1
     const changed = new Map(adopted.map(r => [r.id, r]))
     setTask(old => ({...old, rows: old.rows.map(r => changed.get(r.id) ?? r)}))
     const left = Object.keys(skipped).length
@@ -289,6 +311,7 @@ function Workbench({ initial }: {initial: Task}) {
 
   async function batchReview(path: string, grade: number, reason: string) {
     const { reviewed, skipped } = await reviewBatch(task.id, checked, path, grade, reason)
+    localSeq.current += 1
     const changed = new Map(reviewed.map(r => [r.id, r]))
     setTask(old => ({...old, rows: old.rows.map(r => changed.get(r.id) ?? r)}))
     setChecked([])
@@ -305,6 +328,7 @@ function Workbench({ initial }: {initial: Task}) {
     const updated = adoptReason === undefined
       ? await review(task.id, active.id, change)
       : await adopt(task.id, active.id, active.history.length, adoptReason)
+    localSeq.current += 1
     const rowsNext = rows.map(r => r.id === active.id ? updated : r)
     setTask(old => ({...old, rows: rowsNext}))
     // 保留筛选和页码。复核后不再符合当前筛选时转到原位置的下一条，便于逐条处理
@@ -483,13 +507,7 @@ function ExportFieldsDialog({ open, task, rows, visible, checkedRows, close }: {
         : effectiveScope === 'filtered' ? `筛选结果-${picked.length}条.csv` : `所选字段-${picked.length}条.csv`
       download(name, exportCsv(picked, task.catalog.version))
     } else {
-      const url = taskExportUrl(task.id, effectiveScope === 'all' ? undefined : picked.map(row => row.id))
-      const link = document.createElement('a')
-      link.href = url
-      link.download = ''
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
+      downloadUrl(taskExportUrl(task.id, effectiveScope === 'all' ? undefined : picked.map(row => row.id)))
     }
     markExported()
     close()

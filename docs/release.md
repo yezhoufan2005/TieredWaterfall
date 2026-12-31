@@ -22,7 +22,7 @@ docker load -i tiered-waterfall-v1.0.0-image.tar.gz
 docker run -d --name tw-demo -p 127.0.0.1:8080:8000 -v tw-demo-data:/data tiered-waterfall:v1.0.0
 ```
 
-打开 http://127.0.0.1:8080/ ，页首显示“仅内置参考”。初次打开自动创建 12 条合成样例。停止使用 `docker rm -f tw-demo`，删除数据卷用 `docker volume rm tw-demo-data`。
+打开 http://127.0.0.1:8080/ ，首次打开首页为空态，点击“使用样例开始”会创建 12 条合成样例字段任务并进入演示引导。停止使用 `docker rm -f tw-demo`，删除数据卷用 `docker volume rm tw-demo-data`。
 
 ## 授权本机复核真实材料
 
@@ -34,7 +34,7 @@ docker run -d --name tw-local -p 127.0.0.1:8080:8000 \
   -v tw-local-data:/data tiered-waterfall:v1.0.0
 ```
 
-页首显示“本地标准库”。目录内容只在本机和容器内，不在制品和 Release 中。模型服务配置通过本机 `.env`、环境变量或页面保存的本机库配置提供，制品默认不开启模型调用。
+字段工作台标题栏显示当前目录版本（如 `sl323-v4-<摘要>`）。目录内容只在本机和容器内，不在制品和 Release 中。模型服务配置通过本机 `.env`、环境变量或页面保存的本机库配置提供，制品默认不开启模型调用。
 
 ## 联网与断网两次演练
 

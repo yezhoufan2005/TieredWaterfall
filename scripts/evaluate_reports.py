@@ -266,7 +266,7 @@ def compare(conclusion, expected: dict) -> dict:
     checks = {
         "grade": conclusion.grade == expected["grade"],
         "status": conclusion.status == expected["status"],
-        "rules": set(expected.get("rules", [])) <= rule_ids,
+        "rules": set(expected.get("rules", [])) == rule_ids,
         "gaps": all(text in gaps for text in expected.get("gaps", [])),
     }
     if "mixed" in expected:
@@ -516,6 +516,8 @@ def evaluate_manual(subset: dict) -> dict:
         snapshot = raw.get("ruleConclusion")
         if not isinstance(snapshot, dict):
             raise TypeError(f"条目 {raw['id']} 缺少规则结论快照")
+        if not isinstance(inputs.get("metadata"), dict):
+            raise TypeError(f"条目 {raw['id']} 缺少 metadata")
         metadata = ReportMetadata.model_validate(inputs["metadata"])
         rows = [_row_from_input(item) for item in inputs.get("rows", [])]
         rules = [ReportRule.model_validate(item) for item in inputs.get("rules", [])]

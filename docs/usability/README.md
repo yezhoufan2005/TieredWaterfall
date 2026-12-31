@@ -17,7 +17,7 @@
     -v "$PWD/.local/catalog.json:/app/.local/catalog.json:ro" app
   ```
 
-  做法同[本地目录构建与容器挂载](../data-and-rules.md#本地目录构建)，只读挂载本机目录。打开 http://127.0.0.1:18090/ ，页首应显示“本地标准库”。每名参与者结束后按 Ctrl-C 停止，再执行 `docker compose -p tw-usability down -v` 清空数据库卷，下一名参与者从空库开始。
+  做法同[本地目录构建与容器挂载](../data-and-rules.md#本地目录构建)，只读挂载本机目录。打开 http://127.0.0.1:18090/ ，字段工作台标题栏应显示当前目录版本。每名参与者结束后按 Ctrl-C 停止，再执行 `docker compose -p tw-usability down -v` 清空数据库卷，下一名参与者从空库开始。
 - 不配置模型服务，测试过程不外发数据。
 - 把 [fields.csv](fields.csv) 放到桌面。它有 20 个字段，均为 SL 323 标准表的表标识和字段标识，加上 4 行虚构的 `DEMO_GQ_E` 扩展表。文件不含人工标签或委托数据，可以给参与者看。
 - 录屏或由观察员计时，事先征得参与者同意。

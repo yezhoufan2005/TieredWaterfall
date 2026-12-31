@@ -33,7 +33,7 @@ export function ModelDialog({ task, run, busy, close, start, cancel, batch }: {
   const running = run?.status === '运行中'
 
   useEffect(() => {
-    getModel().then(setStatus).catch(e => setError(e.message))
+    getModel().then(setStatus).catch(e => setError(e instanceof Error ? e.message : '模型状态加载失败'))
     taskUsage(task.id).then(u => setUsed(u.used ?? 0)).catch(() => setUsed(undefined))
   }, [task.id, run?.status, run?.done])
 
